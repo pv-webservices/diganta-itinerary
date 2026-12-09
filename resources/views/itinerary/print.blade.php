@@ -36,7 +36,7 @@
 <div class="toolbar">
   <b>{{ $quote['no'] }}</b> <span>{{ $guest['name'] }} · {{ $trip['range'] }} · {{ $total }} pages</span>
   <span class="sp"></span>
-  <span class="hint">In the print window set Destination to <b style="color:#F9C80E">“Save as PDF”</b>. “Microsoft Print to PDF” removes the clickable links and QR links.</span>
+  <span class="hint">In the print window set Destination to <b style="color:#F9C80E">“Save as PDF”</b>. “Microsoft Print to PDF” removes all clickable links.</span>
   @isset($editUrl)<a class="btn ghost" href="{{ $editUrl }}">Edit</a>@endisset
   <button type="button" onclick="window.print()">Download PDF</button>
 </div>
