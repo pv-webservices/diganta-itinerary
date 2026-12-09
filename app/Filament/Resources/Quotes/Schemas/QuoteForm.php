@@ -84,12 +84,12 @@ class QuoteForm
                 ->schema([
                     Repeater::make('hotels')->hiddenLabel()->schema([
                         Select::make('place_id')->label('Place')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))->required()->live(),
-                        Select::make('hotel_ids')->label('Hotels')->multiple()->maxItems(3)->columnSpan(2)
+                        Select::make('hotel_ids')->label('Hotels')->multiple()->maxItems(3)->columnSpan(2)->live()
                             ->options(fn (Get $get) => Hotel::where('place_id', $get('place_id'))->where('is_active', true)
                                 ->orderBy('category')->orderBy('sort')->get()
                                 ->mapWithKeys(fn ($h) => [(string) $h->id => $h->name.' · '.(Hotel::CATEGORIES[$h->category] ?? '')])),
-                        TextInput::make('room')->label('Room type')->placeholder('AC Room')
-                            ->datalist(fn (Get $get) => Hotel::whereIn('id', $get('hotel_ids') ?? [])->get()->pluck('room_types')->flatten()->unique()->values()->all()),
+                        Select::make('room')->label('Room type')->native(false)->selectablePlaceholder(false)
+                            ->default('AC Room')->options(fn (Get $get) => static::roomOptions($get)),
                     ])->columns(4)->reorderable(false)->addActionLabel('Add a place')
                         ->default(fn () => app(ItineraryBuilder::class)->hotels(static::defaultStays(), 'deluxe')),
                 ]),
@@ -132,6 +132,21 @@ class QuoteForm
                 Textarea::make('notes')->label('Internal notes (not printed)')->columnSpanFull()->rows(2),
             ]),
         ]);
+    }
+
+    /** Room types of the chosen hotels (or of all hotels in the place), plus the saved value. */
+    public static function roomOptions(Get $get): array
+    {
+        $hotels = Hotel::whereIn('id', $get('hotel_ids') ?: [])->get();
+        if ($hotels->isEmpty() && $get('place_id')) {
+            $hotels = Hotel::where('place_id', $get('place_id'))->where('is_active', true)->get();
+        }
+        $types = $hotels->pluck('room_types')->flatten()->filter()->prepend('AC Room');
+        if (filled($get('room'))) {
+            $types->push($get('room'));
+        }
+
+        return $types->unique()->values()->mapWithKeys(fn ($t) => [$t => $t])->all();
     }
 
     public static function defaultStays(): array

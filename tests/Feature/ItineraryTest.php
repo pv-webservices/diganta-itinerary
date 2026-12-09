@@ -115,5 +115,6 @@ class ItineraryTest extends TestCase
         $q = Quote::where('client_name', 'Form Test')->firstOrFail();
         $this->assertCount(7, $q->days);
         $this->assertNotEmpty($q->hotels[0]['hotel_ids']);
+        $this->assertSame('AC Room', $q->hotels[0]['room']);
     }
 }

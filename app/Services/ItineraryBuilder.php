@@ -144,7 +144,7 @@ class ItineraryBuilder
             }
             $ids = Hotel::where('place_id', $pid)->where('is_active', true)
                 ->where('category', $category)->orderBy('sort')->limit(3)->pluck('id')->all();
-            $rows[$pid] = ['place_id' => $pid, 'hotel_ids' => array_map('strval', $ids), 'room' => null];
+            $rows[$pid] = ['place_id' => $pid, 'hotel_ids' => array_map('strval', $ids), 'room' => 'AC Room'];
         }
 
         return array_values($rows);
