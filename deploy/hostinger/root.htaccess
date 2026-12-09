@@ -1,0 +1,5 @@
+# Serve the Laravel app from app/public; nothing else in this folder is reachable.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(.*)$ app/public/$1 [L]
+</IfModule>
