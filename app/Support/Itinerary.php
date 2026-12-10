@@ -14,7 +14,11 @@ class Itinerary
             return '';
         }
 
-        return str_contains($file, '/') ? asset($file) : asset('itinerary/img/'.$file);
+        $path = str_contains($file, '/') ? $file : 'itinerary/img/'.$file;
+        $mtime = @filemtime(public_path($path));
+
+        // ?v= changes when the file changes, so browsers and the CDN never show an old logo.
+        return asset($path).($mtime ? '?v='.$mtime : '');
     }
 
     /** Inline Lucide icon (resources/icons/*.svg). */
