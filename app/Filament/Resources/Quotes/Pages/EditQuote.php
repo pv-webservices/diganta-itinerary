@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Js;
 
 class EditQuote extends EditRecord
 {
@@ -17,12 +18,32 @@ class EditQuote extends EditRecord
         return 'Quote '.$this->record->quote_no;
     }
 
+    /** Saves the form, then opens the itinerary preview (so it always shows the latest changes). */
+    protected function previewAction(string $name): Action
+    {
+        return Action::make($name)->label('Preview & PDF')->icon(Heroicon::OutlinedDocumentArrowDown)->color('gray')
+            ->action(function () {
+                $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
+                $this->js('window.open('.Js::from(route('quotes.print', $this->record)).', "_blank")');
+            });
+    }
+
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('pdf')->label('Preview & PDF')->icon(Heroicon::OutlinedDocumentArrowDown)
-                ->url(fn () => route('quotes.print', $this->record))->openUrlInNewTab(),
+            Action::make('saveTop')->label('Save')->icon(Heroicon::OutlinedCheck)->keyBindings(['mod+s'])
+                ->action(fn () => $this->save(shouldRedirect: false)),
+            $this->previewAction('pdf'),
             DeleteAction::make(),
+        ];
+    }
+
+    protected function getFormActions(): array
+    {
+        return [
+            $this->getSaveFormAction()->keyBindings([]),
+            $this->previewAction('pdfBottom'),
+            $this->getCancelFormAction(),
         ];
     }
 }

@@ -143,6 +143,17 @@ class BookingData
 
         $company = Setting::get('company', []);
         $brand = Setting::get('branding', []);
+        // The staff member who made the itinerary is the bookings & payments contact.
+        if ($q->user && filled($q->user->phone)) {
+            $company['team'] ??= [];
+            $company['team'][1] = [
+                'name' => $q->user->name,
+                'role' => 'Your travel expert · bookings & payments',
+                'phone' => $q->user->phone,
+            ];
+            ksort($company['team']);
+            $company['team'] = array_values($company['team']);
+        }
         $peak = $this->isPeak($start, $end);
 
         return [
@@ -181,7 +192,7 @@ class BookingData
                 ['icon' => 'hotel', 'label' => "AC rooms, {$nights} nights"],
                 ['icon' => 'coffee', 'label' => $this->mealBadge($nights, $plan)],
                 ['icon' => 'car', 'label' => 'Private AC car'],
-                $ferries ? ['icon' => 'ship', 'label' => 'Private ferries'] : null,
+                $ferries ? ['icon' => 'ship', 'label' => 'Ferry tickets included'] : null,
                 ['icon' => 'ticket', 'label' => 'Entry & boat tickets'],
             ])),
             'days' => $days,
@@ -212,6 +223,8 @@ class BookingData
             'certifications' => $brand['certifications'] ?? [],
             'ferry_partners' => $brand['ferry_partners'] ?? [],
             'collage' => $brand['collage'] ?? [],
+            'logo' => $brand['logo'] ?? 'logo.png',
+            'logo_white' => $brand['logo_white'] ?? 'logo_white.png',
         ];
     }
 

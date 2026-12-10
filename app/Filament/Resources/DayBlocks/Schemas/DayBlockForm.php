@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\DayBlocks\Schemas;
 
+use App\Filament\Pages\ImageSettings;
 use App\Models\Place;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
@@ -29,7 +31,13 @@ class DayBlockForm
                 Toggle::make('early_start')->label('Early start (shown as a warning)')->inline(false),
                 Select::make('stay_place_id')->label('Overnight stay')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))
                     ->placeholder('No stay (departure day)'),
-                Select::make('photo')->options(fn () => collect(glob(public_path('itinerary/img/*.jpg')))->mapWithKeys(fn ($p) => [basename($p) => basename($p)])),
+                ImageSettings::upload('photo', 'days')->label('Day photo')->maxSize(1024)
+                    ->afterStateHydrated(function (FileUpload $component, $state) {
+                        // Built-in photos are stored as bare file names (d1.jpg).
+                        $component->rawState(is_string($state) ? ImageSettings::toPath($state) : $state);
+                        $component->hydrateFiles();
+                    })
+                    ->helperText('Landscape JPG, about 1200 × 900 px (4 : 3), under 300 KB. Cropped to fit, keep the subject in the centre.'),
             ]),
             Section::make('Timeline')->schema([
                 Repeater::make('timeline')->hiddenLabel()->schema([

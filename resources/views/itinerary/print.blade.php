@@ -1,7 +1,7 @@
 @php
     /** @var array $b  booking data from App\Services\BookingData */
     $icon = \App\Support\Itinerary::icon(...);
-    $img = fn (string $f) => asset('itinerary/img/'.$f);
+    $img = \App\Support\Itinerary::img(...);
     $inr = \App\Support\Money::inr(...);
     $qr = fn (?string $url) => '<span class="qrph" data-qr="'.e($url).'"></span>';
     $c = $b['company']; $trip = $b['trip']; $price = $b['price']; $guest = $b['guest']; $quote = $b['quote'];
@@ -42,13 +42,13 @@
 </div>
 
 @php
-    $header = fn (string $title, string $sub) => '<div class="hd"><img src="'.$img('logo_white.png').'" alt="Diganta Travels"><div class="ttl"><b>'.e($title).'</b><span>'.e($sub).'</span></div></div>';
+    $header = fn (string $title, string $sub) => '<div class="hd"><img src="'.$img($b['logo_white']).'" alt="Diganta Travels"><div class="ttl"><b>'.e($title).'</b><span>'.e($sub).'</span></div></div>';
     $footer = fn (int $n) => '<div class="ft"><div class="c">'
         .'<a href="tel:'.e($c['phone_tel'] ?? $tel($c['phone'] ?? '')).'">'.$icon('phone').' '.e($c['phone'] ?? '').'</a>'
         .'<a href="mailto:'.e($c['email'] ?? '').'">'.$icon('mail').' '.e($c['email'] ?? '').'</a>'
         .'<a href="'.e($c['web_url'] ?? '').'">'.$icon('globe').' '.e($c['web'] ?? '').'</a>'
         .'</div><div class="pg">Quote '.e($quote['no']).' · '.$n.' / '.$total.'</div></div>'
-        .'<img class="wm" src="'.$img('logo.png').'" alt="">';
+        .'<img class="wm" src="'.$img($b['logo']).'" alt="">';
     $meals = fn (string $m) => collect(['B', 'L', 'D'])->map(fn ($k) => '<span class="meal'.(str_contains($m, $k) ? '' : ' off').'">'.$k.'</span>')->implode(' ');
 @endphp
 
@@ -56,7 +56,7 @@
 <section class="page p1">
   <div class="p1bg"></div>
   <div class="p1top">
-    <img class="lg" src="{{ $img('logo.png') }}" alt="Diganta Travels">
+    <img class="lg" src="{{ $img($b['logo']) }}" alt="Diganta Travels">
     <div class="q"><b>Quote No. {{ $quote['no'] }}</b><span>Issued {{ $quote['date'] }} · Valid till {{ $quote['valid_till'] }}</span><span class="pf">Specially planned for <b>{{ $guest['name'] }}</b></span></div>
   </div>
   <div class="cl-wrap">

@@ -6,6 +6,17 @@ class Itinerary
 {
     private static array $cache = [];
 
+    /** URL of an itinerary image: a built-in file name (itinerary/img/...) or an upload path (uploads/...). */
+    public static function img(?string $file): string
+    {
+        $file = (string) $file;
+        if ($file === '') {
+            return '';
+        }
+
+        return str_contains($file, '/') ? asset($file) : asset('itinerary/img/'.$file);
+    }
+
     /** Inline Lucide icon (resources/icons/*.svg). */
     public static function icon(string $name, string $class = 'ic'): string
     {

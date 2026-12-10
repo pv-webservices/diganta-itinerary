@@ -31,6 +31,7 @@ class Quote extends Model
 
     protected $casts = [
         'arrival_date' => 'date',
+        'departure_date' => 'date',
         'stays' => 'array',
         'addons' => 'array',
         'hotels' => 'array',
@@ -41,20 +42,23 @@ class Quote extends Model
     protected static function booted(): void
     {
         static::creating(function (Quote $q) {
-            if (blank($q->quote_no)) {
-                $q->quote_no = static::nextNumber();
-            }
             $q->user_id ??= auth()->id();
+            if (blank($q->quote_no)) {
+                $q->quote_no = static::nextNumber($q->user_id ? User::find($q->user_id) : null);
+            }
         });
     }
 
-    public static function nextNumber(): string
+    /** Quote number: DTPL-<staff initials><yy>-<running no. from 50001>, e.g. DTPL-YK26-50001. */
+    public static function nextNumber(?User $by = null): string
     {
-        $prefix = 'DTPL-'.now()->format('Y').'-';
-        $last = static::where('quote_no', 'like', $prefix.'%')->orderByDesc('quote_no')->value('quote_no');
-        $n = $last ? ((int) substr($last, strlen($prefix))) + 1 : 1;
+        $by ??= auth()->user();
+        $code = $by ? $by->initials() : 'DT';
+        $last = static::pluck('quote_no')
+            ->map(fn ($no) => preg_match('/^DTPL-[A-Z]+\d{2}-(\d+)$/', (string) $no, $m) ? (int) $m[1] : 0)
+            ->max();
 
-        return $prefix.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+        return 'DTPL-'.$code.now()->format('y').'-'.max(50001, (int) $last + 1);
     }
 
     public function user(): BelongsTo
@@ -74,7 +78,7 @@ class Quote extends Model
 
     public function departureDate(): Carbon
     {
-        return $this->arrival_date->copy()->addDays($this->nights());
+        return $this->departure_date ?? $this->arrival_date->copy()->addDays($this->nights());
     }
 
     /** Group price before GST, from the staff's price inputs. */

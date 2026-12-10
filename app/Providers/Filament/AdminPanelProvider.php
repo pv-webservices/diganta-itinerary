@@ -29,7 +29,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->brandName('Diganta Itinerary')
-            ->brandLogo(fn () => asset('itinerary/img/logo.png'))
+            ->brandLogo(fn () => \App\Support\Itinerary::img(\App\Models\Setting::get('branding', [])['logo'] ?? 'logo.png'))
             ->brandLogoHeight('2.4rem')
             ->favicon(asset('itinerary/img/logo.png'))
             ->colors([
