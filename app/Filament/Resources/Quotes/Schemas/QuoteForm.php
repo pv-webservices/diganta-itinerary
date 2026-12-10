@@ -1,0 +1,306 @@
+<?php
+
+namespace App\Filament\Resources\Quotes\Schemas;
+
+use App\Models\DayBlock;
+use App\Models\Hotel;
+use App\Models\Place;
+use App\Models\Quote;
+use App\Models\RoutePreset;
+use App\Services\ItineraryBuilder;
+use App\Support\Money;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
+use Illuminate\Support\Carbon;
+
+class QuoteForm
+{
+    public static function configure(Schema $schema): Schema
+    {
+        return $schema->columns(1)->components([
+            Section::make('1. Guest & dates')->columns(4)->schema([
+                TextInput::make('client_name')->label('Client name')->required()->columnSpan(2)
+                    ->placeholder('e.g. Mr. Hitesh Shah & family'),
+                TextInput::make('client_phone')->label('Phone')->tel(),
+                Text::make(fn (Get $get) => static::tripLength($get)),
+                DatePicker::make('arrival_date')->label('Arrival date')->required()->native(false)
+                    ->displayFormat('d M Y')->live()
+                    ->afterStateUpdated(function ($state, Get $get, Set $set) {
+                        if ($state && $get('departure_date') && Carbon::parse($get('departure_date'))->lte(Carbon::parse($state))) {
+                            $set('departure_date', null);
+                        }
+                    }),
+                DatePicker::make('departure_date')->label('Departure date')->required()->native(false)
+                    ->displayFormat('d M Y')->live()
+                    ->minDate(fn (Get $get) => $get('arrival_date') ? Carbon::parse($get('arrival_date'))->addDay() : null)
+                    ->after('arrival_date')
+                    ->validationMessages(['after' => 'Departure must be after the arrival date.']),
+                TextInput::make('adults')->label('Adults (18 years and above)')->integer()->minValue(1)->default(2)->required()
+                    ->live(onBlur: true),
+                TextInput::make('children')->label('Children (below 18 years)')->integer()->minValue(0)->default(0)
+                    ->live(onBlur: true),
+                TextInput::make('children_ages')->label('Child ages (each below 18)')->placeholder('e.g. 8, 5')
+                    ->visible(fn (Get $get) => (int) $get('children') > 0)
+                    ->required(fn (Get $get) => (int) $get('children') > 0)
+                    ->helperText('One age per child, separated by commas. Guests aged 18 or more are adults.')
+                    ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                        $msg = static::childAgesError((string) $value, (int) $get('children'));
+                        if ($msg) {
+                            $fail($msg);
+                        }
+                    }),
+            ]),
+
+            Section::make('2. Route & stay')->columns(3)->schema([
+                Select::make('route_preset_id')->label('Route')->columnSpan(2)
+                    ->options(fn (Get $get) => static::routeOptions($get))
+                    ->placeholder('Custom (set nights below)')
+                    ->helperText(fn (Get $get) => static::tripNights($get) !== null
+                        ? 'Showing routes with '.static::tripNights($get).' nights, to match the dates. Choose Custom for anything else.'
+                        : 'Pick the arrival and departure dates first to see the routes that fit.')
+                    ->live()
+                    ->afterStateUpdated(function ($state, Get $get, Set $set) {
+                        $p = $state ? RoutePreset::find($state) : null;
+                        if (! $p) {
+                            return;
+                        }
+                        $set('stays', $p->stays);
+                        $set('addons', $p->addons ?? []);
+                        if ($p->title) {
+                            $set('title', $p->title);
+                        }
+                        static::rebuild($get, $set, $p->day_codes ?: null);
+                    }),
+                Select::make('category')->label('Hotel category')->options(Hotel::CATEGORIES)->default('deluxe')->required()
+                    ->live()
+                    ->afterStateUpdated(fn (Get $get, Set $set) => $set('hotels', app(ItineraryBuilder::class)->hotels($get('stays') ?? [], $get('category')))),
+
+                Repeater::make('stays')->label('Nights per place')->columnSpan(2)
+                    ->disabled(fn (Get $get) => filled($get('route_preset_id')))->dehydrated()
+                    ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                        $msg = static::nightsError($get, (array) $value);
+                        if ($msg) {
+                            $fail($msg);
+                        }
+                    })
+                    ->schema([
+                        Select::make('place_id')->label('Place')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))->required()
+                            ->live()->afterStateUpdated(fn (Get $get, Set $set) => static::rebuild($get, $set, null, '../../')),
+                        TextInput::make('nights')->numeric()->minValue(0)->required()
+                            ->live(onBlur: true)->afterStateUpdated(fn (Get $get, Set $set) => static::rebuild($get, $set, null, '../../')),
+                    ])
+                    ->columns(2)->reorderable(false)->addActionLabel('Add a place')
+                    ->default(fn () => static::defaultStays())
+                    ->helperText(fn (Get $get) => filled($get('route_preset_id'))
+                        ? 'Nights are fixed by the route. Choose "Custom" as the route to change them.'
+                        : 'The nights must add up to the nights between the dates. Neil with 0 nights = day visit on the way back from Havelock.'),
+                Select::make('meal_plan')->label('Meal plan')->options(Quote::MEAL_PLANS)->default('cp')->required()->live(),
+
+                CheckboxList::make('addons')->label('Add-ons')->options(RoutePreset::ADDONS)->columns(3)->columnSpanFull()
+                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => static::rebuild($get, $set)),
+                Text::make(fn (Get $get) => static::summary($get))->columnSpanFull(),
+            ]),
+
+            Section::make('3. Hotels')->description('Suggested from the category. Pick 1 to 3 hotels per place; they print as "A / B / C".')
+                ->schema([
+                    Repeater::make('hotels')->hiddenLabel()->schema([
+                        Select::make('place_id')->label('Place')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))->required()->live(),
+                        Select::make('hotel_ids')->label('Hotels')->multiple()->maxItems(3)->columnSpan(2)->live()
+                            ->options(fn (Get $get) => Hotel::where('place_id', $get('place_id'))->where('is_active', true)
+                                ->orderBy('category')->orderBy('sort')->get()
+                                ->mapWithKeys(fn ($h) => [(string) $h->id => $h->name.' · '.(Hotel::CATEGORIES[$h->category] ?? '')])),
+                        Select::make('room')->label('Room type')->native(false)->selectablePlaceholder(false)
+                            ->default('AC Room')->options(fn (Get $get) => static::roomOptions($get)),
+                    ])->columns(4)->reorderable(false)->addActionLabel('Add a place')
+                        ->default(fn () => app(ItineraryBuilder::class)->hotels(static::defaultStays(), 'deluxe')),
+                ]),
+
+            Section::make('4. Day plan')->description('Built automatically from the route and add-ons. Change a day, drag to reorder, or add a note for special requests.')
+                ->schema([
+                    Repeater::make('days')->hiddenLabel()->schema([
+                        Select::make('code')->label('Day')->required()->columnSpan(2)
+                            ->options(fn () => DayBlock::where('is_active', true)->orderBy('sort')->pluck('name', 'code')),
+                        TextInput::make('note')->label('Extra note on this day')->placeholder('Optional, e.g. Candle-light dinner arranged'),
+                    ])
+                    ->columns(3)->reorderableWithDragAndDrop()->addActionLabel('Add a day')
+                    ->itemLabel(fn (array $state) => DayBlock::where('code', $state['code'] ?? '')->value('route'))
+                    ->default(fn () => app(ItineraryBuilder::class)->days(static::defaultStays())['days']),
+                    Hidden::make('plan_warnings')->dehydrated(false),
+                ]),
+
+            Section::make('5. Price')->columns(4)->schema([
+                Select::make('price_basis')->label('Price is')->options(Quote::PRICE_BASIS)->default('per_person')->required()->live(),
+                TextInput::make('amount')->label(fn (Get $get) => match ($get('price_basis')) {
+                    'per_couple' => 'Amount per couple (₹)', 'total' => 'Total amount (₹)', default => 'Amount per adult (₹)',
+                })->numeric()->minValue(0)->required()->live(onBlur: true),
+                TextInput::make('child_amount')->label('Per child (₹)')->numeric()->minValue(0)->live(onBlur: true)
+                    ->visible(fn (Get $get) => (int) $get('children') > 0 && $get('price_basis') !== 'total'),
+                TextInput::make('min_pax')->label('Minimum guests')->numeric()->minValue(1),
+                Select::make('gst_mode')->label('GST')->options(['extra' => 'Extra on top', 'included' => 'Included in amount'])->default('extra')->live(),
+                TextInput::make('gst_pct')->label('GST %')->numeric()->default(5)->live(onBlur: true),
+                TextInput::make('paid')->label('Paid so far (₹)')->numeric()->default(0),
+                Text::make(fn (Get $get) => static::priceSummary($get))->columnSpan(1),
+                Select::make('option_b_meal_plan')->label('Option B meal plan (optional)')->options(Quote::MEAL_PLANS)->columnSpan(2),
+                TextInput::make('option_b_amount')->label('Option B amount (same basis, ₹)')->numeric()->columnSpan(2),
+            ]),
+
+            Section::make('6. Extras')->collapsed()->columns(3)->schema([
+                TextInput::make('title')->label('Trip title on cover')->placeholder('Heritage, Islands & Hidden Wonders'),
+                TextInput::make('package_type')->placeholder('Auto: Family / Couple / Group Package'),
+                TextInput::make('valid_days')->label('Quote valid for (days)')->numeric()->default(7),
+                TextInput::make('vehicle')->columnSpan(2)->placeholder('Private AC car (sedan/SUV as per group size), point-to-point as per itinerary'),
+                Select::make('status')->options(Quote::STATUSES)->default('draft'),
+                Textarea::make('notes')->label('Internal notes (not printed)')->columnSpanFull()->rows(2),
+            ]),
+        ]);
+    }
+
+    /** Nights between the arrival and departure dates, or null until both are set. */
+    public static function tripNights(Get $get, string $p = ''): ?int
+    {
+        $a = $get($p.'arrival_date');
+        $d = $get($p.'departure_date');
+        if (! $a || ! $d) {
+            return null;
+        }
+        $n = (int) Carbon::parse($a)->startOfDay()->diffInDays(Carbon::parse($d)->startOfDay(), false);
+
+        return $n > 0 ? $n : null;
+    }
+
+    public static function tripLength(Get $get): string
+    {
+        $n = static::tripNights($get);
+
+        return $n ? "Trip: {$n} Night".($n == 1 ? '' : 's').' / '.($n + 1).' Days' : '';
+    }
+
+    /** Active routes with as many nights as the dates allow (all routes until both dates are set), plus the chosen one. */
+    public static function routeOptions(Get $get): array
+    {
+        $n = static::tripNights($get);
+
+        return RoutePreset::where('is_active', true)->orderBy('sort')->get()
+            ->filter(fn (RoutePreset $r) => $n === null || $r->totalNights() === $n || $r->id == $get('route_preset_id'))
+            ->pluck('name', 'id')->all();
+    }
+
+    public static function nightsError(Get $get, array $stays): ?string
+    {
+        $n = static::tripNights($get);
+        if ($n === null) {
+            return null;
+        }
+        $sum = collect($stays)->sum(fn ($s) => (int) ($s['nights'] ?? 0));
+        if ($sum === $n) {
+            return null;
+        }
+
+        return "The nights add up to {$sum}, but ".Carbon::parse($get('arrival_date'))->format('d M').' to '
+            .Carbon::parse($get('departure_date'))->format('d M Y')." is {$n} night".($n == 1 ? '' : 's')
+            .'. Change the nights or the dates.';
+    }
+
+    public static function childAgesError(string $value, int $children): ?string
+    {
+        $parts = array_values(array_filter(array_map('trim', preg_split('/[,\s\/]+/', $value)), fn ($v) => $v !== ''));
+        foreach ($parts as $age) {
+            if (! ctype_digit($age)) {
+                return 'Enter ages as whole numbers, e.g. 8, 5.';
+            }
+            if ((int) $age >= 18) {
+                return "Age {$age} is 18 or above: count that guest as an adult.";
+            }
+        }
+        if ($children > 0 && count($parts) !== $children) {
+            return "Enter {$children} age".($children == 1 ? '' : 's').' (one per child). You entered '.count($parts).'.';
+        }
+
+        return null;
+    }
+
+    /** Room types of the chosen hotels (or of all hotels in the place), plus the saved value. */
+    public static function roomOptions(Get $get): array
+    {
+        $hotels = Hotel::whereIn('id', $get('hotel_ids') ?: [])->get();
+        if ($hotels->isEmpty() && $get('place_id')) {
+            $hotels = Hotel::where('place_id', $get('place_id'))->where('is_active', true)->get();
+        }
+        $types = $hotels->pluck('room_types')->flatten()->filter()->prepend('AC Room');
+        if (filled($get('room'))) {
+            $types->push($get('room'));
+        }
+
+        return $types->unique()->values()->mapWithKeys(fn ($t) => [$t => $t])->all();
+    }
+
+    public static function defaultStays(): array
+    {
+        return [
+            ['place_id' => Place::idFor('Port Blair'), 'nights' => 2],
+            ['place_id' => Place::idFor('Havelock'), 'nights' => 1],
+            ['place_id' => Place::idFor('Neil'), 'nights' => 1],
+        ];
+    }
+
+    /** Regenerate the day plan and hotel suggestions after route, nights or add-ons change. */
+    public static function rebuild(Get $get, Set $set, ?array $fixedCodes = null, string $p = ''): void
+    {
+        $b = app(ItineraryBuilder::class);
+        $stays = array_values(array_filter($get($p.'stays') ?? [], fn ($s) => filled($s['place_id'] ?? null)));
+        if ($fixedCodes) {
+            $set($p.'days', $b->presetDays($fixedCodes));
+            $set($p.'plan_warnings', '');
+        } else {
+            $r = $b->days($stays, $get($p.'addons') ?? []);
+            $set($p.'days', $r['days']);
+            $set($p.'plan_warnings', implode(' ', $r['warnings']));
+        }
+        $set($p.'hotels', $b->hotels($stays, $get($p.'category') ?: 'deluxe'));
+    }
+
+    public static function summary(Get $get): string
+    {
+        $nights = collect($get('stays') ?? [])->sum(fn ($s) => (int) ($s['nights'] ?? 0));
+        $out = "{$nights} Nights / ".($nights + 1).' Days';
+        if ($get('arrival_date')) {
+            $a = Carbon::parse($get('arrival_date'));
+            $out .= ' · '.$a->format('d M').' – '.$a->copy()->addDays($nights)->format('d M Y');
+        }
+        $trip = static::tripNights($get);
+        if ($trip !== null && $trip !== $nights) {
+            $out .= " · ⚠ The dates are {$trip} nights";
+        }
+        $days = count($get('days') ?? []);
+        if ($days && $days !== $nights + 1) {
+            $out .= " · ⚠ Day plan has {$days} days, expected ".($nights + 1);
+        }
+        if ($w = $get('plan_warnings')) {
+            $out .= ' · ⚠ '.$w;
+        }
+
+        return $out;
+    }
+
+    public static function priceSummary(Get $get): string
+    {
+        $q = [
+            'adults' => $get('adults'), 'children' => $get('children'), 'amount' => $get('amount'),
+            'child_amount' => $get('child_amount'), 'price_basis' => $get('price_basis'),
+            'gst_mode' => $get('gst_mode'), 'gst_pct' => $get('gst_pct'),
+        ];
+
+        return 'Group total with GST: '.Money::inr(Quote::totalFor($q));
+    }
+}
