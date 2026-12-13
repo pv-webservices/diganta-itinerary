@@ -190,8 +190,10 @@ class ItineraryTest extends TestCase
         $this->assertSame('2027-03-16', $q->departure_date->toDateString());
 
         Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()])
-            ->set('data.client_name', 'Locked 2')->callAction('saveTop')->assertHasNoFormErrors();
+            ->set('data.client_name', 'Locked 2')->set('data.children', null)->set('data.paid', null)
+            ->callAction('saveTop')->assertHasNoFormErrors();
         $this->assertSame('Locked 2', $q->fresh()->client_name);
+        $this->assertSame(0, (int) $q->fresh()->children);
     }
 
     private function quoteFor(User $u, array $extra = []): Quote

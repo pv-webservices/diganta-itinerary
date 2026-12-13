@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Quotes\Pages;
 
 use App\Filament\Resources\Quotes\QuoteResource;
+use App\Filament\Resources\Quotes\Schemas\QuoteForm;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Icons\Heroicon;
@@ -31,5 +32,10 @@ class CreateQuote extends CreateRecord
     protected function getRedirectUrl(): string
     {
         return $this->getResource()::getUrl('edit', ['record' => $this->record]);
+    }
+
+    protected function mutateFormDataBeforeCreate(array $data): array
+    {
+        return QuoteForm::normalize($data);
     }
 }

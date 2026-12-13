@@ -224,6 +224,28 @@ class QuoteForm
         return $n ? "Trip: {$n} Night".($n == 1 ? '' : 's').' / '.($n + 1).' Days' : '';
     }
 
+    /** Fill blanks that the database does not allow (e.g. a cleared Children box) before saving. */
+    public static function normalize(array $data): array
+    {
+        foreach (['children' => 0, 'paid' => 0, 'gst_pct' => 5, 'valid_days' => 7, 'gst_mode' => 'extra',
+            'status' => 'draft', 'price_basis' => 'per_person', 'amount' => 0, 'category' => 'deluxe'] as $k => $default) {
+            if (array_key_exists($k, $data) && blank($data[$k])) {
+                $data[$k] = $default;
+            }
+        }
+        if ((int) ($data['children'] ?? 0) === 0) {
+            $data['children_ages'] = null;
+        }
+        $data['stays'] = array_values($data['stays'] ?? []);
+        $data['addons'] = $data['addons'] ?? [];
+        // Plainest meal plan of the trip, kept for lists and reports.
+        $rank = array_flip(array_keys(Quote::MEAL_PLANS));
+        $plans = collect($data['hotels'] ?? [])->pluck('meal_plan')->filter()->sortBy(fn ($p) => $rank[$p] ?? 1);
+        $data['meal_plan'] = $plans->first() ?? 'cp';
+
+        return $data;
+    }
+
     /** Meal plan per place already chosen in the hotel rows (place_id => plan). */
     public static function mealPlans(?array $hotels): array
     {

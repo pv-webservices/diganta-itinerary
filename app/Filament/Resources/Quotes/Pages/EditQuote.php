@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Quotes\Pages;
 
 use App\Filament\Resources\Quotes\QuoteResource;
+use App\Filament\Resources\Quotes\Schemas\QuoteForm;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
@@ -45,5 +46,10 @@ class EditQuote extends EditRecord
             $this->previewAction('pdfBottom'),
             $this->getCancelFormAction(),
         ];
+    }
+
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return QuoteForm::normalize($data);
     }
 }
