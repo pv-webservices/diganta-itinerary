@@ -11,6 +11,7 @@ class Quote extends Model
     public const MEAL_PLANS = [
         'ep' => 'No meals (room only)',
         'cp' => 'Breakfast only',
+        'bl' => 'Breakfast + Lunch',
         'map' => 'Breakfast + Dinner',
         'ap' => 'All meals (Breakfast, Lunch, Dinner)',
     ];

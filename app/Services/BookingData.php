@@ -17,9 +17,9 @@ use Illuminate\Support\Carbon;
  */
 class BookingData
 {
-    public const MEAL_LABELS = ['ep' => 'No meals (room only)', 'cp' => 'Breakfast', 'map' => 'Breakfast & Dinner', 'ap' => 'All meals'];
+    public const MEAL_LABELS = ['ep' => 'No meals (room only)', 'cp' => 'Breakfast', 'bl' => 'Breakfast & Lunch', 'map' => 'Breakfast & Dinner', 'ap' => 'All meals'];
 
-    private const PLAN_RANK = ['ep' => 0, 'cp' => 1, 'map' => 2, 'ap' => 3];
+    private const PLAN_RANK = ['ep' => 0, 'cp' => 1, 'bl' => 2, 'map' => 2, 'ap' => 3];
 
     public function for(Quote $q): array
     {
@@ -87,7 +87,7 @@ class BookingData
         foreach ($days as $i => $d) {
             $last = $i > 0 ? ($planByPlace[$days[$i - 1]['stay']] ?? $plan) : null;
             $tonight = $d['stay'] !== '' ? ($planByPlace[$d['stay']] ?? $plan) : null;
-            $m = ($last && $last !== 'ep' ? 'B' : '').($tonight === 'ap' ? 'L' : '').(in_array($tonight, ['map', 'ap'], true) ? 'D' : '');
+            $m = ($last && $last !== 'ep' ? 'B' : '').(in_array($tonight, ['bl', 'ap'], true) ? 'L' : '').(in_array($tonight, ['map', 'ap'], true) ? 'D' : '');
             $days[$i]['meals'] = $m;
             foreach (str_split($m) as $k) {
                 $counts[$k]++;
@@ -310,11 +310,17 @@ class BookingData
         if (! array_sum($c)) {
             return null;
         }
-        if ($c['L'] > 0) {
+        if ($c['L'] > 0 && $c['D'] > 0) {
             return 'Meals included';
         }
+        $parts = [];
+        foreach (['B' => 'breakfast', 'L' => 'lunch', 'D' => 'dinner'] as $k => $word) {
+            if ($c[$k] > 0) {
+                $parts[] = $c[$k].' '.$word.($c[$k] == 1 ? '' : ($k === 'L' ? 'es' : 's'));
+            }
+        }
 
-        return $c['D'] > 0 ? $c['B'].' breakfasts & '.$c['D'].' dinners' : $c['B'].' breakfast'.($c['B'] == 1 ? '' : 's');
+        return implode(' & ', $parts);
     }
 
     private function nightLabel(array $nos): string

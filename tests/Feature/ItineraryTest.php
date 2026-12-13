@@ -248,6 +248,15 @@ class ItineraryTest extends TestCase
         $havelockDay = collect($data['days'])->firstWhere('stay', 'Havelock');
         $this->assertSame('D', $havelockDay['meals']);              // first Havelock night: dinner
         $this->assertSame('No meals (room only)', $data['hotels'][0]['meal']);
+
+        // Breakfast + Lunch plan: lunch on the days at that hotel, no dinner.
+        $bl = array_map(fn ($h) => [...$h, 'meal_plan' => 'bl'], $hotels);
+        $q2 = $this->quoteFor($u, ['hotels' => $bl]);
+        $d2 = app(BookingData::class)->for($q2);
+        $this->assertSame('L', $d2['days'][0]['meals']);
+        $this->assertSame('BL', $d2['days'][1]['meals']);
+        $this->assertSame('Breakfast & Lunch', $d2['hotels'][0]['meal']);
+        $this->assertContains('Dinners', $d2['excluded']);
         $this->assertNotSame('', $data['days'][0]['hotel']);
         $this->assertSame('https://wa.me/919000011111', $data['company']['whatsapp_url']);
 

@@ -17,6 +17,7 @@ class ContentItem extends Model
         'always' => 'Always',
         'ep' => 'Only with No meals plan',
         'cp' => 'Only with Breakfast plan',
+        'bl' => 'Only with Breakfast + Lunch plan',
         'map' => 'Only with Breakfast + Dinner plan',
         'ap' => 'Only with All meals plan',
         'not_ap' => 'Unless All meals plan',
