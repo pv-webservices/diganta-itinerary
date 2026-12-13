@@ -227,9 +227,6 @@
           <tr><td>Paid so far</td><td>{{ $inr($price['paid']) }}</td></tr>
           <tr class="tot"><td>Balance to pay</td><td>{{ $inr($price['balance']) }}</td></tr>
         </table>
-        @if ($price['option_b'])
-        <div class="muted" style="font-size:7.6pt;margin-top:1.4mm"><b style="color:var(--navy)">Option B · {{ $price['option_b']['label'] }}:</b> {{ $inr($price['option_b']['total']) }} including GST</div>
-        @endif
       </div>
       <div>
         <div class="sec">{!! $icon('calendar') !!} When to pay</div>

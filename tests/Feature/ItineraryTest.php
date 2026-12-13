@@ -234,7 +234,7 @@ class ItineraryTest extends TestCase
     public function test_itinerary_without_dates_meals_per_place_sights_and_notes(): void
     {
         $u = User::factory()->create(['name' => 'Yogesh Kumar', 'phone' => '9000011111']);
-        $q = $this->quoteFor($u, ['notes' => "Honeymoon decoration on Day 2\nCake on arrival"]);
+        $q = $this->quoteFor($u, ['notes' => "Honeymoon decoration on Day 2\nCake on arrival", 'min_pax' => 4, 'option_b_amount' => 30000]);
         $hotels = $q->hotels;
         $hotels[0]['meal_plan'] = 'ep';   // Port Blair: room only
         $hotels[1]['meal_plan'] = 'map';  // Havelock: breakfast + dinner
@@ -268,7 +268,8 @@ class ItineraryTest extends TestCase
 
         $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
             ->assertSee('6 Nights / 7 Days')->assertSee('Honeymoon decoration on Day 2')->assertSee('>Notes<', false)
-            ->assertSee('Day 7 · Port Blair airport')->assertDontSee('<th>Day</th><th>Date</th>', false);
+            ->assertSee('Day 7 · Port Blair airport')->assertDontSee('<th>Day</th><th>Date</th>', false)
+            ->assertDontSee('Option B')->assertDontSee('minimum 4 guests');   // both fields were removed
     }
 
     public function test_total_nights_required_without_dates_and_frozen_with_dates(): void

@@ -177,13 +177,10 @@ class QuoteForm
                 })->numeric()->minValue(0)->required()->live(onBlur: true),
                 TextInput::make('child_amount')->label('Per child (₹)')->numeric()->minValue(0)->live(onBlur: true)
                     ->visible(fn (Get $get) => (int) $get('children') > 0 && $get('price_basis') !== 'total'),
-                TextInput::make('min_pax')->label('Minimum guests')->numeric()->minValue(1),
                 Select::make('gst_mode')->label('GST')->options(['extra' => 'Extra on top', 'included' => 'Included in amount'])->default('extra')->live(),
                 TextInput::make('gst_pct')->label('GST %')->numeric()->default(5)->live(onBlur: true),
                 TextInput::make('paid')->label('Paid so far (₹)')->numeric()->default(0),
                 Text::make(fn (Get $get) => static::priceSummary($get))->columnSpan(1),
-                Select::make('option_b_meal_plan')->label('Option B meal plan (optional)')->options(Quote::MEAL_PLANS)->columnSpan(2),
-                TextInput::make('option_b_amount')->label('Option B amount (same basis, ₹)')->numeric()->columnSpan(2),
             ]),
 
             Section::make('7. Extras')->collapsed()->columns(3)->schema([

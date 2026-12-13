@@ -142,18 +142,10 @@ class BookingData
         $guestsLabel = $q->adults.' Adult'.($q->adults == 1 ? '' : 's')
             .($q->children ? ' + '.$q->children.' Child'.($q->children == 1 ? '' : 'ren') : '')
             .($q->infants ? ' + '.$q->infants.' Infant'.($q->infants == 1 ? '' : 's') : '');
-        $arr = $q->toArray();
-        $base = Quote::baseFor($arr);
+        $base = Quote::baseFor($q->toArray());
         $gst = (int) round($base * $q->gst_pct / 100);
         $total = $base + $gst;
         $first = (int) round($total * .25);
-        $optionB = null;
-        if ($q->option_b_amount) {
-            $optionB = [
-                'label' => 'With '.strtolower(Quote::MEAL_PLANS[$q->option_b_meal_plan ?? 'map'] ?? 'other meal plan'),
-                'total' => Quote::totalFor(array_merge($arr, ['amount' => $q->option_b_amount])),
-            ];
-        }
 
         // Inclusions
         $mealLine = $this->mealLine($counts);
@@ -248,7 +240,6 @@ class BookingData
                     ['when' => 'Before arrival in Andaman', 'pct' => 50, 'amt' => $total - 2 * $first],
                 ],
                 'basis_note' => $this->basisNote($q),
-                'option_b' => $optionB,
             ],
             'included' => $included,
             'excluded' => ContentItem::listFor('excluded', $plan)
@@ -371,9 +362,6 @@ class BookingData
         };
         if ($note && $q->children && $q->child_amount) {
             $note .= ' · '.$inr($q->child_amount).' per child';
-        }
-        if ($q->min_pax) {
-            $note = trim(($note ? $note.' · ' : '').'minimum '.$q->min_pax.' guests');
         }
         if ($q->gst_mode === 'included') {
             $note = trim(($note ? $note.' · ' : '').'quoted price includes GST');
