@@ -5,7 +5,8 @@
     $inr = \App\Support\Money::inr(...);
     $qr = fn (?string $url) => '<span class="qrph" data-qr="'.e($url).'"></span>';
     $c = $b['company']; $trip = $b['trip']; $price = $b['price']; $guest = $b['guest']; $quote = $b['quote'];
-    $team = $c['team'] ?? [];
+    $contact = $b['contact'];
+    $when = $trip['range'] ?: $trip['length'];
     $tel = fn (?string $p) => preg_replace('/[^0-9+]/', '', (string) $p);
     $perPage = 4;
     $dayChunks = array_chunk($b['days'], $perPage);
@@ -34,7 +35,7 @@
 <body>
 
 <div class="toolbar">
-  <b>{{ $quote['no'] }}</b> <span>{{ $guest['name'] }} · {{ $trip['range'] }} · {{ $total }} pages</span>
+  <b>{{ $quote['no'] }}</b> <span>{{ $guest['name'] }} · {{ $when }} · {{ $total }} pages</span>
   <span class="sp"></span>
   <span class="hint">In the print window set Destination to <b style="color:#F9C80E">“Save as PDF”</b>. “Microsoft Print to PDF” removes all clickable links.</span>
   @isset($editUrl)<a class="btn ghost" href="{{ $editUrl }}">Edit</a>@endisset
@@ -78,7 +79,7 @@
       <h2>{{ $trip['title'] }}</h2>
       <div class="tchips">
         <span>{!! $icon('sun') !!} {{ $trip['nights'] }} Nights / {{ $trip['days'] }} Days</span>
-        <span>{!! $icon('calendar') !!} {{ $trip['range'] }}</span>
+        @if ($trip['dated'])<span>{!! $icon('calendar') !!} {{ $trip['range'] }}</span>@endif
         <span>{!! $icon('users') !!} {{ $guest['label'] }}</span>
       </div>
       <div class="rt">{!! $icon('route') !!} @foreach ($trip['route'] as $r){{ $r['place'] }} {{ $r['nights'] }}N{!! $loop->last ? '' : ' <i>→</i>' !!} @endforeach</div>
@@ -104,11 +105,10 @@
     <span class="ct"><b>{{ $c['reviews_count'] ?? '' }} Google reviews</b> from real travellers</span>
     <span class="btn">Read all reviews ›</span>
   </a>
-  @if (count($team) >= 2)
+  @if (filled($contact['phone'] ?? null))
   <div class="help">
     {!! $icon('phone') !!}
-    <div><div class="h">On the trip? Call {{ $team[0]['name'] }}, Tour Manager · <a href="tel:{{ $tel($team[0]['phone']) }}">{{ $team[0]['phone'] }}</a></div>
-    <div class="s">Bookings & payments: {{ $team[1]['name'] }} · <a href="tel:{{ $tel($team[1]['phone']) }}">{{ $team[1]['phone'] }}</a> · <a href="mailto:{{ $c['email'] ?? '' }}">{{ $c['email'] ?? '' }}</a></div></div>
+    <div><div class="h">Questions or help, before and during the trip? Call {{ $contact['name'] }} · <a href="tel:{{ $contact['tel'] }}">{{ $contact['phone'] }}</a></div></div>
   </div>
   @endif
   {!! $footer(1) !!}
@@ -116,7 +116,7 @@
 
 {{-- ========== PAGE 2 · AT A GLANCE ========== --}}
 <section class="page">
-  {!! $header('Trip at a glance', $trip['range'].' · '.$trip['nights'].' Nights / '.$trip['days'].' Days') !!}
+  {!! $header('Trip at a glance', $trip['range'] ? $trip['range'].' · '.$trip['length'] : $trip['length']) !!}
   <div class="body">
     <div class="gl-top">
       <div class="map"><img src="{{ $img('map.jpg') }}" alt="Route map"><div class="cap">Not to scale · map data © OpenStreetMap contributors</div></div>
@@ -132,21 +132,21 @@
           </div></div>
           @php $night += $r['nights']; @endphp
           @endforeach
-          <div class="step"><div class="n end">{!! $icon('plane-takeoff') !!}</div><div><div class="p">Departure</div><div class="d">{{ $trip['end'] }} · Port Blair airport</div></div></div>
+          <div class="step"><div class="n end">{!! $icon('plane-takeoff') !!}</div><div><div class="p">Departure</div><div class="d">{{ $trip['end'] ?: 'Day '.$trip['days'] }} · Port Blair airport</div></div></div>
         </div>
-        @if (count($trip['early']))
-        <div class="note" style="margin-top:1mm"><b class="h">Plan around {{ count($trip['early']) == 1 ? 'one early start' : (count($trip['early']) == 2 ? 'two early starts' : count($trip['early']).' early starts') }}</b>@foreach ($trip['early'] as $e)Day {{ $e['n'] }} ({{ $e['start'] }}, {{ \Illuminate\Support\Str::before($e['what'], ',') }}){{ $loop->last ? '.' : ($loop->remaining == 1 ? ' and ' : ', ') }}@endforeach Exact times are shared the evening before.</div>
-        @endif
       </div>
     </div>
     <div class="sec" style="margin-top:6mm">{!! $icon('calendar') !!} Day by day in one table</div>
     <table class="t days">
-      <tr><th>Day</th><th>Date</th><th>Route</th><th>Main sights</th><th>Start</th><th>Stay</th><th>Meals</th></tr>
+      <tr><th>Day</th>@if ($trip['dated'])<th>Date</th>@endif<th>Route</th><th>Hotel</th><th>Stay</th><th>Meals</th></tr>
       @foreach ($b['days'] as $d)
-      <tr><td>{{ $d['n'] }}</td><td class="dt">{{ $d['date'] }}</td><td class="rt">{{ $d['route'] }}</td><td>{{ $d['short'] }}</td><td class="st">{{ $d['start'] }}</td><td>{{ $d['stay'] ?: '—' }}</td><td style="white-space:nowrap">{!! $meals($d['meals']) !!}</td></tr>
+      <tr><td>{{ $d['n'] }}</td>@if ($trip['dated'])<td class="dt">{{ $d['date'] }}</td>@endif<td class="rt">{{ $d['route'] }}</td><td>{{ $d['hotel'] ?: '—' }}</td><td>{{ $d['stay'] ?: '—' }}</td><td style="white-space:nowrap">{!! $meals($d['meals']) !!}</td></tr>
       @endforeach
     </table>
     <div class="muted" style="font-size:7.4pt;margin-top:1.6mm">B = Breakfast · L = Lunch · D = Dinner. Highlighted letters are included.</div>
+    @if ($trip['notes'] !== '')
+    <div class="note" style="margin-top:3mm"><b class="h">Notes</b>{!! nl2br(e($trip['notes'])) !!}</div>
+    @endif
   </div>
   {!! $footer(2) !!}
 </section>
@@ -160,7 +160,7 @@
     <div class="card">
       <div class="ph" style="background-image:url({{ $img($d['photo']) }})"><div class="dn">DAY<b>{{ $d['n'] }}</b></div></div>
       <div>
-        <h3>{{ $d['route'] }} <small>{{ $d['date'] }} · Start: {{ $d['start'] }}</small></h3>
+        <h3>{{ $d['route'] }}@if ($d['date']) <small>{{ $d['date'] }}</small>@endif</h3>
         <div class="tl">@foreach ($d['timeline'] as $s)<div class="t">{{ $s['t'] }}</div><div>{{ $s['a'] }}</div>@endforeach</div>
         <div class="meta">
           @if ($d['stay'])<span class="chip">{!! $icon('bed-double') !!} Stay: {{ $d['stay'] }}</span>@else<span class="chip">{!! $icon('plane-takeoff') !!} No stay · departure</span>@endif
@@ -251,7 +251,7 @@
       <tr><th>What</th><th>How</th></tr>
       @foreach ($b['pay_locally'] as $p)<tr><td>{{ $p['item'] }}</td><td>{{ $p['note'] }}</td></tr>@endforeach
     </table>
-    <div class="note" style="margin-top:3.5mm"><b class="h">Peak-date surcharges</b>Hotels add a supplement for 24 Dec, 31 Dec and 14 Feb. December and January carry peak-season rates.@if (isset($team[1])) Questions about the price? Call {{ $team[1]['name'] }}, <a href="tel:{{ $tel($team[1]['phone']) }}">{{ $team[1]['phone'] }}</a>.@endif</div>
+    <div class="note" style="margin-top:3.5mm"><b class="h">Peak-date surcharges</b>Hotels add a supplement for 24 Dec, 31 Dec and 14 Feb. December and January carry peak-season rates.@if (filled($contact['phone'] ?? null)) Questions about the price? Call {{ $contact['name'] }}, <a href="tel:{{ $contact['tel'] }}">{{ $contact['phone'] }}</a>.@endif</div>
   </div>
   {!! $footer($pHotels + 1) !!}
 </section>
@@ -291,8 +291,8 @@
     <div class="sec" style="margin-top:5mm">{!! $icon('message-circle') !!} Quick answers</div>
     <div class="faq">@foreach ($b['faqs'] as $f)<div><b>{{ $f['q'] }}</b><span>{{ $f['a'] }}</span></div>@endforeach</div>
 
-    <div class="sec" style="margin-top:5.5mm">{!! $icon('users') !!} Your Diganta team</div>
-    <div class="team">@foreach ($team as $m)<div class="m"><div class="av">{{ mb_substr(trim(preg_replace('/^(Mr|Mrs|Ms|Dr)\.?\s*/i', '', $m['name'])), 0, 1) }}</div><div><b>{{ $m['name'] }}</b><span>{{ $m['role'] }}</span>@if (! empty($m['phone']))<a href="tel:{{ $tel($m['phone']) }}">{{ $m['phone'] }}</a>@endif</div></div>@endforeach</div>
+    <div class="sec" style="margin-top:5.5mm">{!! $icon('users') !!} Your Diganta contact</div>
+    <div class="team" style="grid-template-columns:1fr"><div class="m"><div class="av">{{ mb_substr(trim(preg_replace('/^(Mr|Mrs|Ms|Dr)\.?\s*/i', '', $contact['name'])), 0, 1) }}</div><div><b>{{ $contact['name'] }}</b><span>{{ $contact['role'] ?? '' }}</span>@if (filled($contact['phone'] ?? null))<a href="tel:{{ $contact['tel'] }}">{{ $contact['phone'] }}</a>@endif</div></div></div>
     <div class="grid2" style="margin-top:3mm;grid-template-columns:1.6fr 1fr">
       <div class="box" style="font-size:8pt;display:flex;gap:2mm">{!! $icon('map-pin') !!}<span><b style="color:var(--navy)">Office:</b> {{ $c['address'] ?? '' }}</span></div>
       <div class="alert" style="font-size:8pt;display:flex;gap:2mm;align-items:center">{!! $icon('siren') !!}<span><b>Emergency:</b> 112 (all) · 108 (ambulance)</span></div>

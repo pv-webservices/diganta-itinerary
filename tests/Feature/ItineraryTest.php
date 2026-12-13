@@ -55,8 +55,9 @@ class ItineraryTest extends TestCase
         $b = app(ItineraryBuilder::class);
         $q = Quote::create([
             'client_name' => 'Test Family', 'adults' => 4, 'children' => 2, 'arrival_date' => '2027-01-03',
-            'stays' => $p->stays, 'addons' => $p->addons, 'category' => 'deluxe', 'meal_plan' => 'map',
-            'hotels' => $b->hotels($p->stays, 'deluxe'), 'days' => $b->days($p->stays, $p->addons)['days'],
+            'stays' => $p->stays, 'addons' => $p->addons, 'category' => 'deluxe',
+            'hotels' => array_map(fn ($h) => ['meal_plan' => 'map'] + $h, $b->hotels($p->stays, 'deluxe')),
+            'days' => $b->days($p->stays, $p->addons)['days'],
             'price_basis' => 'per_person', 'amount' => 22000, 'child_amount' => 9000, 'gst_pct' => 5,
         ]);
 
@@ -75,7 +76,8 @@ class ItineraryTest extends TestCase
         $this->actingAs($user)->get(route('quotes.print', $q))
             ->assertOk()->assertSee('DTPL-YK'.now()->format('y').'-50001')->assertSee('₹1,11,300')->assertSee('Download PDF')
             ->assertSee('Ferry tickets included')
-            ->assertSee('Bookings & payments: Yogesh Kumar', false)->assertSee('+91 90000 11111')->assertDontSee('Binoy');
+            ->assertSee('Call Yogesh Kumar', false)->assertSee('+91 90000 11111')->assertDontSee('Binoy')
+            ->assertDontSee('Ajay Kumar')->assertDontSee('Start:')->assertDontSee('Main sights')->assertDontSee('>Notes<', false);
     }
 
     public function test_print_view_needs_login(): void
@@ -91,8 +93,9 @@ class ItineraryTest extends TestCase
         $this->get('/admin/company-settings')->assertOk()->assertSee('Diganta Travels');
         $this->get('/admin/image-settings')->assertOk()->assertSee('1200 × 430 px');
         $this->get('/admin/day-blocks/'.DayBlock::first()->id.'/edit')->assertOk();
+        $this->get('/admin/sights/'.\App\Models\Sight::first()->id.'/edit')->assertOk()->assertSee('Select automatically');
         $this->get('/admin/users/'.$admin->id.'/edit')->assertOk();
-        foreach (['quotes', 'hotels', 'day-blocks', 'route-presets', 'content-items', 'places', 'users'] as $r) {
+        foreach (['quotes', 'hotels', 'day-blocks', 'route-presets', 'content-items', 'places', 'users', 'sights'] as $r) {
             $this->get("/admin/{$r}")->assertOk();
             $this->get("/admin/{$r}/create")->assertOk();
         }
@@ -114,6 +117,7 @@ class ItineraryTest extends TestCase
             ->set('data.client_name', 'Form Test')
             ->set('data.arrival_date', '2027-03-10')
             ->set('data.departure_date', '2027-03-16')
+            ->set('data.total_nights', 6)
             ->set('data.route_preset_id', $p->id)
             ->set('data.amount', 26000);
 
@@ -165,7 +169,7 @@ class ItineraryTest extends TestCase
         $base()->set('data.departure_date', '2026-12-10')->call('create')->assertHasFormErrors(['departure_date']);
 
         // Child ages: below 18 and one per child.
-        $base()->set('data.children', 2)->set('data.children_ages', '8, 19')->call('create')->assertHasFormErrors(['children_ages']);
+        $base()->set('data.children', 2)->set('data.children_ages', '8, 12')->call('create')->assertHasFormErrors(['children_ages']);
         $base()->set('data.children', 2)->set('data.children_ages', '8')->call('create')->assertHasFormErrors(['children_ages']);
         $base()->set('data.children', 2)->set('data.children_ages', '8, 5')->call('create')->assertHasNoFormErrors();
     }
@@ -176,16 +180,102 @@ class ItineraryTest extends TestCase
         $p = RoutePreset::where('name', 'like', '6N · Port Blair 3N%')->firstOrFail();
         $lw = Livewire::test(CreateQuote::class)
             ->set('data.client_name', 'Locked')->set('data.amount', 20000)
-            ->set('data.arrival_date', '2027-03-10')->set('data.departure_date', '2027-03-16')
+            ->set('data.arrival_date', '2027-03-10')->set('data.departure_date', '2027-03-16')->set('data.total_nights', 6)
             ->set('data.route_preset_id', $p->id);
         $this->assertTrue($lw->instance()->form->getComponent('stays')->isDisabled());
         $lw->callAction('createTop')->assertHasNoFormErrors();
         $q = Quote::where('client_name', 'Locked')->firstOrFail();
         $this->assertSame(6, $q->nights());
+        $this->assertSame(6, $q->total_nights);
         $this->assertSame('2027-03-16', $q->departure_date->toDateString());
 
         Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()])
             ->set('data.client_name', 'Locked 2')->callAction('saveTop')->assertHasNoFormErrors();
         $this->assertSame('Locked 2', $q->fresh()->client_name);
+    }
+
+    private function quoteFor(User $u, array $extra = []): Quote
+    {
+        $this->actingAs($u);
+        $p = RoutePreset::where('name', 'like', '6N · Port Blair 3N%')->firstOrFail();
+        $b = app(ItineraryBuilder::class);
+
+        return Quote::create(array_merge([
+            'client_name' => 'Guest of '.$u->name, 'adults' => 2, 'stays' => $p->stays, 'total_nights' => 6,
+            'category' => 'deluxe', 'hotels' => $b->hotels($p->stays, 'deluxe'), 'days' => $b->days($p->stays, $p->addons)['days'],
+            'price_basis' => 'per_person', 'amount' => 20000, 'gst_pct' => 5,
+        ], $extra));
+    }
+
+    public function test_only_the_maker_edits_others_view_and_own_come_first(): void
+    {
+        $yk = User::factory()->create(['name' => 'Yogesh Kumar', 'phone' => '+91 90000 11111']);
+        $aj = User::factory()->create(['name' => 'Ajay Das', 'phone' => '+91 90000 22222']);
+        $mine = $this->quoteFor($yk);
+        $theirs = $this->quoteFor($aj);
+
+        $this->actingAs($yk);
+        $this->get("/admin/quotes/{$mine->id}/edit")->assertOk();
+        $this->get("/admin/quotes/{$theirs->id}/edit")->assertForbidden();
+        $this->get("/admin/quotes/{$theirs->id}")->assertOk()->assertSee('Made by Ajay Das');
+        $this->get(route('quotes.print', $theirs))->assertOk()->assertSee('Call Ajay Das', false);
+        Livewire::test(\App\Filament\Resources\Quotes\Pages\ListQuotes::class)
+            ->assertCanSeeTableRecords([$mine, $theirs], inOrder: true);
+        $this->actingAs($aj);
+        Livewire::test(\App\Filament\Resources\Quotes\Pages\ListQuotes::class)
+            ->assertCanSeeTableRecords([$theirs, $mine], inOrder: true);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get("/admin/quotes/{$theirs->id}/edit")->assertOk();
+    }
+
+    public function test_itinerary_without_dates_meals_per_place_sights_and_notes(): void
+    {
+        $u = User::factory()->create(['name' => 'Yogesh Kumar', 'phone' => '9000011111']);
+        $q = $this->quoteFor($u, ['notes' => "Honeymoon decoration on Day 2\nCake on arrival"]);
+        $hotels = $q->hotels;
+        $hotels[0]['meal_plan'] = 'ep';   // Port Blair: room only
+        $hotels[1]['meal_plan'] = 'map';  // Havelock: breakfast + dinner
+        $q->update(['hotels' => $hotels]);
+
+        $data = app(BookingData::class)->for($q->fresh());
+        $this->assertFalse($data['trip']['dated']);
+        $this->assertSame('', $data['days'][0]['date']);
+        $this->assertSame('', $data['days'][0]['meals']);            // arrival night in Port Blair, room only
+        $this->assertSame('', $data['days'][1]['meals']);            // morning after a room-only night
+        $havelockDay = collect($data['days'])->firstWhere('stay', 'Havelock');
+        $this->assertSame('D', $havelockDay['meals']);              // first Havelock night: dinner
+        $this->assertSame('No meals (room only)', $data['hotels'][0]['meal']);
+        $this->assertNotSame('', $data['days'][0]['hotel']);
+        $this->assertSame('https://wa.me/919000011111', $data['company']['whatsapp_url']);
+
+        // Afternoon / Evening lines give way to the chosen sights.
+        $arrival = $data['days'][0]['timeline'];
+        $this->assertSame(['Arrival', 'Sights & activities'], array_column($arrival, 't'));
+        $this->assertSame("Cellular Jail, Corbyn's Cove Beach", $arrival[1]['a']);
+
+        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+            ->assertSee('6 Nights / 7 Days')->assertSee('Honeymoon decoration on Day 2')->assertSee('>Notes<', false)
+            ->assertSee('Day 7 · Port Blair airport')->assertDontSee('<th>Day</th><th>Date</th>', false);
+    }
+
+    public function test_total_nights_required_without_dates_and_frozen_with_dates(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $lw = Livewire::test(CreateQuote::class)->set('data.client_name', 'No dates')->set('data.amount', 20000)
+            ->set('data.total_nights', null);
+        $lw->call('create')->assertHasFormErrors(['total_nights']);
+
+        $lw = Livewire::test(CreateQuote::class)->set('data.client_name', 'Dated')->set('data.amount', 20000)
+            ->set('data.arrival_date', '2026-12-11')->set('data.departure_date', '2026-12-15');
+        $this->assertSame(4, (int) $lw->get('data.total_nights'));
+        $this->assertTrue($lw->instance()->form->getComponent('total_nights')->isDisabled());
+
+        // Sights on a day can be changed and are saved.
+        $days = $lw->get('data.days');
+        $first = array_key_first($days);
+        $this->assertNotEmpty($days[$first]['sights']);
+        $lw->set("data.days.{$first}.sights", [])->call('create')->assertHasNoFormErrors();
+        $this->assertSame([], array_values(Quote::where('client_name', 'Dated')->first()->days)[0]['sights']);
     }
 }

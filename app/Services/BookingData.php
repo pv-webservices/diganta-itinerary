@@ -8,6 +8,7 @@ use App\Models\Hotel;
 use App\Models\Place;
 use App\Models\Quote;
 use App\Models\Setting;
+use App\Models\Sight;
 use Illuminate\Support\Carbon;
 
 /**
@@ -16,56 +17,77 @@ use Illuminate\Support\Carbon;
  */
 class BookingData
 {
+    public const MEAL_LABELS = ['ep' => 'No meals (room only)', 'cp' => 'Breakfast', 'map' => 'Breakfast & Dinner', 'ap' => 'All meals'];
+
+    private const PLAN_RANK = ['ep' => 0, 'cp' => 1, 'map' => 2, 'ap' => 3];
+
     public function for(Quote $q): array
     {
         $places = Place::pluck('name', 'id');
         $blocks = DayBlock::whereIn('code', collect($q->days)->pluck('code'))->get()->keyBy('code');
+        $sightNames = Sight::pluck('name', 'id');
         $nights = $q->nights();
-        $start = Carbon::parse($q->arrival_date);
-        $plan = $q->meal_plan ?: 'cp';
+        $dated = $q->arrival_date !== null;
+        $start = $dated ? Carbon::parse($q->arrival_date) : null;
+        $fmt = fn (int $n) => $dated ? $start->copy()->addDays($n - 1)->format('D d M') : '';
+
+        // Meal plan per place (from the hotel rows), and the plainest plan for the fixed texts.
+        $planByPlace = [];
+        foreach ($q->hotels ?? [] as $h) {
+            if ($name = $places[$h['place_id'] ?? 0] ?? null) {
+                $planByPlace[$name] = $h['meal_plan'] ?? ($q->meal_plan ?: 'cp');
+            }
+        }
+        $plans = array_values(array_unique($planByPlace)) ?: [$q->meal_plan ?: 'cp'];
+        usort($plans, fn ($a, $b) => (self::PLAN_RANK[$a] ?? 1) <=> (self::PLAN_RANK[$b] ?? 1));
+        $plan = $plans[0];
+        $mixed = count($plans) > 1;
 
         // Days
         $days = [];
         $ferries = [];
-        $early = [];
         $extraIncluded = [];
-        foreach (array_values($q->days ?? []) as $i => $row) {
+        foreach (array_values($q->days ?? []) as $row) {
             $b = $blocks[$row['code'] ?? ''] ?? null;
             if (! $b) {
                 continue;
             }
             $n = count($days) + 1;
-            $date = $start->copy()->addDays($n - 1);
-            $timeline = $b->timeline ?? [];
-            if (filled($row['note'] ?? null)) {
-                $timeline[] = ['t' => 'Note', 'a' => $row['note']];
-            }
+            $sightIds = array_key_exists('sights', $row) ? (array) $row['sights'] : ($b->sight_ids ?? []);
+            $sights = collect($sightIds)->map(fn ($id) => $sightNames[$id] ?? null)->filter()->values()->all();
             $stay = $b->stay_place_id ? ($places[$b->stay_place_id] ?? '') : '';
             $days[] = [
                 'n' => $n,
-                'date' => $date->format('D d M'),
+                'date' => $fmt($n),
                 'route' => $b->route,
                 'photo' => $b->photo ?: 'g1.jpg',
-                'short' => $b->short,
-                'start' => $b->start,
-                'timeline' => $timeline,
+                'timeline' => $this->timeline($b->timeline ?? [], $sights, $row['note'] ?? null),
+                'sights' => $sights,
                 'tip' => $b->tip,
                 'stay' => $stay,
-                'meals' => $this->mealsForDay($n, $nights, $plan),
+                'meals' => '',
             ];
             foreach ($b->ferries ?? [] as $f) {
-                $ferries[] = ['date' => $date->format('D d M'), 'from' => $f['from'], 'to' => $f['to'],
+                $ferries[] = ['date' => $dated ? $fmt($n) : 'Day '.$n, 'from' => $f['from'], 'to' => $f['to'],
                     'operator' => 'Nautika / Green Ocean', 'time' => 'On ticket'];
-            }
-            if ($b->early_start) {
-                $early[] = ['n' => $n, 'start' => $b->start, 'what' => $b->short];
             }
             foreach ($b->inclusions ?? [] as $line) {
                 $extraIncluded[$line] = true;
             }
         }
+        // Meals: breakfast comes from last night's hotel, lunch and dinner from tonight's.
+        $counts = ['B' => 0, 'L' => 0, 'D' => 0];
+        foreach ($days as $i => $d) {
+            $last = $i > 0 ? ($planByPlace[$days[$i - 1]['stay']] ?? $plan) : null;
+            $tonight = $d['stay'] !== '' ? ($planByPlace[$d['stay']] ?? $plan) : null;
+            $m = ($last && $last !== 'ep' ? 'B' : '').($tonight === 'ap' ? 'L' : '').(in_array($tonight, ['map', 'ap'], true) ? 'D' : '');
+            $days[$i]['meals'] = $m;
+            foreach (str_split($m) as $k) {
+                $counts[$k]++;
+            }
+        }
         $dayCount = count($days);
-        $end = $start->copy()->addDays(max($dayCount - 1, 0));
+        $end = $dated ? $start->copy()->addDays(max($dayCount - 1, 0)) : null;
 
         // Route from the stays in the day plan
         $route = [];
@@ -98,11 +120,15 @@ class BookingData
             $hotels[] = [
                 'place' => $place,
                 'hotel' => $names ?: 'To be confirmed',
-                'room' => $h['room'] ?: 'AC Room',
-                'meal' => ['cp' => 'Breakfast', 'map' => 'Breakfast & Dinner', 'ap' => 'All meals'][$plan],
+                'room' => ($h['room'] ?? null) ?: 'AC Room',
+                'meal' => self::MEAL_LABELS[$planByPlace[$place] ?? $plan] ?? 'Breakfast',
                 'nights' => $this->nightLabel($nightNos),
                 'count' => count($nightNos),
             ];
+        }
+        $hotelByPlace = collect($hotels)->pluck('hotel', 'place');
+        foreach ($days as $i => $d) {
+            $days[$i]['hotel'] = $d['stay'] !== '' ? ($hotelByPlace[$d['stay']] ?? 'To be confirmed') : '';
         }
 
         // Guests & price
@@ -123,13 +149,14 @@ class BookingData
         }
 
         // Inclusions
-        $packed = collect($early)->filter(fn ($e) => str_contains(strtolower((string) $e['start']), 'am'))->pluck('n');
-        $mealLine = $this->mealLine($nights, $plan).' (hotel\'s fixed menu'
-            .($packed->isNotEmpty() ? '; packed on Day '.$packed->implode(' & ') : '').')';
+        $mealLine = $this->mealLine($counts);
         $fixed = ContentItem::listFor('included', $plan);
         $included = [];
         foreach ($fixed->where('sort', '<', 100) as $i) {
-            $included[] = str_replace('{meals}', $mealLine, $i->text);
+            if ($i->text === '{meals}' && $mealLine === null) {
+                continue;
+            }
+            $included[] = str_replace('{meals}', (string) $mealLine, $i->text);
         }
         foreach (array_keys($extraIncluded) as $line) {
             $included[] = $line;
@@ -143,18 +170,18 @@ class BookingData
 
         $company = Setting::get('company', []);
         $brand = Setting::get('branding', []);
-        // The staff member who made the itinerary is the bookings & payments contact.
+        // The staff member who made the itinerary is the guest's contact everywhere in it.
+        $contact = $q->user && filled($q->user->phone)
+            ? ['name' => $q->user->name, 'phone' => $q->user->phone, 'role' => 'Your travel expert · bookings, payments and help on the trip']
+            : ($company['team'][0] ?? ['name' => $company['name'] ?? '', 'phone' => $company['phone'] ?? '', 'role' => '']);
+        $contact['tel'] = preg_replace('/[^0-9+]/', '', (string) $contact['phone']);
         if ($q->user && filled($q->user->phone)) {
-            $company['team'] ??= [];
-            $company['team'][1] = [
-                'name' => $q->user->name,
-                'role' => 'Your travel expert · bookings & payments',
-                'phone' => $q->user->phone,
-            ];
-            ksort($company['team']);
-            $company['team'] = array_values($company['team']);
+            $company['phone'] = $contact['phone'];
+            $company['phone_tel'] = $contact['tel'];
+            $digits = preg_replace('/\D/', '', $contact['phone']);
+            $company['whatsapp_url'] = 'https://wa.me/'.(strlen($digits) === 10 ? '91'.$digits : $digits);
         }
-        $peak = $this->isPeak($start, $end);
+        $peak = $dated && $this->isPeak($start, $end);
 
         return [
             'company' => $company,
@@ -173,24 +200,26 @@ class BookingData
                 'label' => $guestsLabel,
                 'count' => (int) $q->adults + (int) $q->children + (int) $q->infants,
             ],
+            'contact' => $contact,
             'trip' => [
                 'title' => $q->title ?: ($q->routePreset?->title ?: 'Heritage, Islands & Hidden Wonders'),
                 'package_type' => $q->package_type ?: ($q->children || $q->infants ? 'Family Package' : ($q->adults == 2 ? 'Couple Package' : 'Group Package')),
                 'nights' => max($dayCount - 1, 0),
                 'days' => $dayCount,
-                'start' => $start->format('D d M Y'),
-                'end' => $end->format('D d M Y'),
-                'range' => $this->range($start, $end),
+                'dated' => $dated,
+                'start' => $dated ? $start->format('D d M Y') : '',
+                'end' => $dated ? $end->format('D d M Y') : '',
+                'range' => $dated ? $this->range($start, $end) : '',
+                'length' => max($dayCount - 1, 0).' Nights / '.$dayCount.' Days',
                 'route' => $route,
                 'route_summary' => collect($perPlace)->map(fn ($n, $p) => "$p {$n}N")->implode(' · '),
                 'peak_season' => $peak,
                 'vehicle' => $q->vehicle ?: 'Private AC car (sedan/SUV as per group size), point-to-point as per itinerary',
-                'early' => $early,
-                'notes' => $q->notes,
+                'notes' => trim((string) $q->notes),
             ],
             'badges' => array_values(array_filter([
                 ['icon' => 'hotel', 'label' => "AC rooms, {$nights} nights"],
-                ['icon' => 'coffee', 'label' => $this->mealBadge($nights, $plan)],
+                $this->mealBadge($counts) ? ['icon' => 'coffee', 'label' => $this->mealBadge($counts)] : null,
                 ['icon' => 'car', 'label' => 'Private AC car'],
                 $ferries ? ['icon' => 'ship', 'label' => 'Ferry tickets included'] : null,
                 ['icon' => 'ticket', 'label' => 'Entry & boat tickets'],
@@ -215,9 +244,13 @@ class BookingData
                 'option_b' => $optionB,
             ],
             'included' => $included,
-            'excluded' => ContentItem::listFor('excluded', $plan)->pluck('text')->all(),
-            'pay_locally' => ContentItem::listFor('pay_locally', $plan)->map(fn ($i) => ['item' => $i->text, 'note' => $i->detail])->all(),
-            'faqs' => ContentItem::listFor('faq', $plan)->map(fn ($i) => ['q' => $i->text, 'a' => $i->detail])->all(),
+            'excluded' => ContentItem::listFor('excluded', $plan)
+                ->map(fn ($i) => $mixed && $i->condition !== 'always' ? $i->text.' (except those listed as included)' : $i->text)->all(),
+            'pay_locally' => ContentItem::listFor('pay_locally', $plan)
+                ->map(fn ($i) => ['item' => $mixed && $i->condition !== 'always' ? $i->text.' not included at your hotel' : $i->text, 'note' => $i->detail])->all(),
+            'faqs' => ContentItem::listFor('faq', $plan)->map(fn ($i) => $mixed && $i->condition !== 'always'
+                ? ['q' => 'Which meals are included?', 'a' => collect($planByPlace)->map(fn ($p, $place) => $place.': '.strtolower(self::MEAL_LABELS[$p] ?? $p))->implode('; ').'.']
+                : ['q' => $i->text, 'a' => $i->detail])->all(),
             'partners' => $brand['partners'] ?? [],
             'reviews' => $brand['reviews'] ?? [],
             'certifications' => $brand['certifications'] ?? [],
@@ -228,40 +261,58 @@ class BookingData
         ];
     }
 
-    public function mealsForDay(int $n, int $nights, string $plan): string
+    /** The day's timeline with Afternoon / Evening lines replaced by the chosen sights & activities. */
+    private function timeline(array $rows, array $sights, ?string $note): array
     {
-        $m = '';
-        if ($n >= 2) {
-            $m .= 'B';
+        $out = [];
+        $placed = false;
+        foreach ($rows as $r) {
+            if (preg_match('/afternoon|evening/i', (string) ($r['t'] ?? ''))) {
+                if (! $placed && $sights) {
+                    $out[] = ['t' => 'Sights & activities', 'a' => implode(', ', $sights)];
+                }
+                $placed = true;
+
+                continue;
+            }
+            $out[] = $r;
         }
-        if ($plan === 'ap' && $n <= $nights) {
-            $m .= 'L';
+        if (! $placed && $sights) {
+            $out[] = ['t' => 'Sights & activities', 'a' => implode(', ', $sights)];
         }
-        if (in_array($plan, ['map', 'ap'], true) && $n <= $nights) {
-            $m .= 'D';
+        if (filled($note)) {
+            $out[] = ['t' => 'Note', 'a' => $note];
         }
 
-        return $m;
+        return $out;
     }
 
-    private function mealLine(int $n, string $plan): string
+    private function mealLine(array $c): ?string
     {
-        $b = "$n breakfast".($n == 1 ? '' : 's');
+        $parts = [];
+        foreach (['B' => ['breakfast', 'breakfasts'], 'L' => ['lunch', 'lunches'], 'D' => ['dinner', 'dinners']] as $k => [$one, $many]) {
+            if ($c[$k] > 0) {
+                $parts[] = $c[$k].' '.($c[$k] == 1 ? $one : $many);
+            }
+        }
+        if (! $parts) {
+            return null;
+        }
+        $last = array_pop($parts);
 
-        return match ($plan) {
-            'map' => "$b and $n dinner".($n == 1 ? '' : 's'),
-            'ap' => "$b, $n lunch".($n == 1 ? '' : 'es')." and $n dinner".($n == 1 ? '' : 's'),
-            default => $b,
-        };
+        return ucfirst(($parts ? implode(', ', $parts).' and ' : '').$last)." (hotel's fixed menu)";
     }
 
-    private function mealBadge(int $n, string $plan): string
+    private function mealBadge(array $c): ?string
     {
-        return match ($plan) {
-            'map' => "$n breakfasts & dinners",
-            'ap' => 'All meals included',
-            default => "$n breakfast".($n == 1 ? '' : 's'),
-        };
+        if (! array_sum($c)) {
+            return null;
+        }
+        if ($c['L'] > 0) {
+            return 'Meals included';
+        }
+
+        return $c['D'] > 0 ? $c['B'].' breakfasts & '.$c['D'].' dinners' : $c['B'].' breakfast'.($c['B'] == 1 ? '' : 's');
     }
 
     private function nightLabel(array $nos): string

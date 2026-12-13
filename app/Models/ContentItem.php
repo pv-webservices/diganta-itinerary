@@ -15,6 +15,7 @@ class ContentItem extends Model
 
     public const CONDITIONS = [
         'always' => 'Always',
+        'ep' => 'Only with No meals plan',
         'cp' => 'Only with Breakfast plan',
         'map' => 'Only with Breakfast + Dinner plan',
         'ap' => 'Only with All meals plan',

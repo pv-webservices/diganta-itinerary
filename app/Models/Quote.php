@@ -9,6 +9,7 @@ use Illuminate\Support\Carbon;
 class Quote extends Model
 {
     public const MEAL_PLANS = [
+        'ep' => 'No meals (room only)',
         'cp' => 'Breakfast only',
         'map' => 'Breakfast + Dinner',
         'ap' => 'All meals (Breakfast, Lunch, Dinner)',
@@ -32,6 +33,7 @@ class Quote extends Model
     protected $casts = [
         'arrival_date' => 'date',
         'departure_date' => 'date',
+        'total_nights' => 'integer',
         'stays' => 'array',
         'addons' => 'array',
         'hotels' => 'array',
@@ -76,9 +78,9 @@ class Quote extends Model
         return (int) collect($this->stays ?? [])->sum('nights');
     }
 
-    public function departureDate(): Carbon
+    public function departureDate(): ?Carbon
     {
-        return $this->departure_date ?? $this->arrival_date->copy()->addDays($this->nights());
+        return $this->departure_date ?? $this->arrival_date?->copy()->addDays($this->nights());
     }
 
     /** Group price before GST, from the staff's price inputs. */

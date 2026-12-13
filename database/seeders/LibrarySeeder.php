@@ -27,6 +27,7 @@ class LibrarySeeder extends Seeder
         $this->presets($pb->id, $hl->id, $neil->id);
         $this->content();
         $this->settings();
+        $this->call(SightSeeder::class);
     }
 
     private function hotels(int $pb, int $hl, int $neil): void
@@ -215,6 +216,7 @@ class LibrarySeeder extends Seeder
             ['excluded', 'Airfare to and from Port Blair', null, 'always', 10],
             ['excluded', 'Lunches and dinners', null, 'cp', 20],
             ['excluded', 'Lunches', null, 'map', 20],
+            ['excluded', 'All meals (hotels are on room-only basis)', null, 'ep', 20],
             ['excluded', 'Drinks (alcoholic, aerated, mineral water) and snacks unless listed', null, 'always', 30],
             ['excluded', 'Water sports and activities not listed as included', null, 'always', 40],
             ['excluded', 'Car use on leisure time, evenings or outside the itinerary', null, 'always', 50],
@@ -225,6 +227,7 @@ class LibrarySeeder extends Seeder
             ['pay_locally', 'Water sports (Elephant Beach, Bharatpur Beach)', 'Paid at the counter', 'always', 10],
             ['pay_locally', 'Lunches and dinners', 'Driver stops at good local restaurants', 'cp', 20],
             ['pay_locally', 'Lunches', 'Driver stops at good local restaurants', 'map', 20],
+            ['pay_locally', 'All meals', 'Driver stops at good local restaurants', 'ep', 20],
             ['pay_locally', 'Extra car use (shopping, dinner)', 'Ask the tour manager for the rate', 'always', 30],
             ['pay_locally', 'Camera/video fees at monuments', 'Paid at entry', 'always', 40],
 
@@ -233,6 +236,7 @@ class LibrarySeeder extends Seeder
             ['faq', 'What if a ferry is cancelled?', 'Ferries run as per weather and port rules. We move you to the next ferry or a government ferry.', 'always', 30],
             ['faq', 'Are lunch and dinner included?', 'No, only breakfast. Your driver will suggest good places to eat.', 'cp', 40],
             ['faq', 'Are lunch and dinner included?', 'Breakfast and dinner are included at the hotel. Your driver will suggest good places for lunch.', 'map', 40],
+            ['faq', 'Are meals included?', 'No, the hotels are booked on room-only basis. Your driver will suggest good places to eat.', 'ep', 40],
             ['faq', 'Are all meals included?', "Yes: breakfast, lunch and dinner on the hotel's fixed menu.", 'ap', 40],
             ['faq', 'Is there mobile network and ATM?', 'Port Blair: yes. Havelock and Neil: patchy signal and few ATMs. Carry cash.', 'always', 50],
             ['faq', 'Are water sports included?', 'No. Pay at the counter; the operator decides based on sea conditions.', 'always', 60],

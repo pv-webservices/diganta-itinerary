@@ -13,6 +13,7 @@ class DayBlock extends Model
         'timeline' => 'array',
         'inclusions' => 'array',
         'ferries' => 'array',
+        'sight_ids' => 'array',
         'early_start' => 'boolean',
         'is_active' => 'boolean',
     ];

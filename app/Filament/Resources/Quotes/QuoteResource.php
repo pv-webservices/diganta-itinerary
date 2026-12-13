@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Quotes;
 use App\Filament\Resources\Quotes\Pages\CreateQuote;
 use App\Filament\Resources\Quotes\Pages\EditQuote;
 use App\Filament\Resources\Quotes\Pages\ListQuotes;
+use App\Filament\Resources\Quotes\Pages\ViewQuote;
 use App\Filament\Resources\Quotes\Schemas\QuoteForm;
 use App\Filament\Resources\Quotes\Tables\QuotesTable;
 use App\Models\Quote;
@@ -13,6 +14,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 class QuoteResource extends Resource
 {
@@ -27,6 +29,29 @@ class QuoteResource extends Resource
     protected static ?string $pluralModelLabel = 'Itineraries';
 
     protected static ?string $recordTitleAttribute = 'client_name';
+
+    /** Only the staff member who made an itinerary (or an admin) can change it; everyone can view it. */
+    public static function ownsOrAdmin(Model $record): bool
+    {
+        $user = auth()->user();
+
+        return $user && ($user->is_admin || (int) $record->user_id === (int) $user->id);
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return static::ownsOrAdmin($record);
+    }
+
+    public static function canDelete(Model $record): bool
+    {
+        return static::ownsOrAdmin($record);
+    }
+
+    public static function canView(Model $record): bool
+    {
+        return auth()->check();
+    }
 
     public static function form(Schema $schema): Schema
     {
@@ -50,6 +75,7 @@ class QuoteResource extends Resource
         return [
             'index' => ListQuotes::route('/'),
             'create' => CreateQuote::route('/create'),
+            'view' => ViewQuote::route('/{record}'),
             'edit' => EditQuote::route('/{record}/edit'),
         ];
     }

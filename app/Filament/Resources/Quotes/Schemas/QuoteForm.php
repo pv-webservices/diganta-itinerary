@@ -7,9 +7,9 @@ use App\Models\Hotel;
 use App\Models\Place;
 use App\Models\Quote;
 use App\Models\RoutePreset;
+use App\Models\Sight;
 use App\Services\ItineraryBuilder;
 use App\Support\Money;
-use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -32,28 +32,41 @@ class QuoteForm
             Section::make('1. Guest & dates')->columns(4)->schema([
                 TextInput::make('client_name')->label('Client name')->required()->columnSpan(2)
                     ->placeholder('e.g. Mr. Hitesh Shah & family'),
-                TextInput::make('client_phone')->label('Phone')->tel(),
-                Text::make(fn (Get $get) => static::tripLength($get)),
-                DatePicker::make('arrival_date')->label('Arrival date')->required()->native(false)
+                TextInput::make('client_phone')->label('Phone')->tel()->columnSpan(2),
+                DatePicker::make('arrival_date')->label('Arrival date (optional)')->native(false)
                     ->displayFormat('d M Y')->live()
+                    ->requiredWith('departure_date')
+                    ->validationMessages(['required_with' => 'Add the arrival date too, or clear the departure date.'])
                     ->afterStateUpdated(function ($state, Get $get, Set $set) {
                         if ($state && $get('departure_date') && Carbon::parse($get('departure_date'))->lte(Carbon::parse($state))) {
                             $set('departure_date', null);
                         }
+                        static::syncNights($get, $set);
                     }),
-                DatePicker::make('departure_date')->label('Departure date')->required()->native(false)
+                DatePicker::make('departure_date')->label('Departure date (optional)')->native(false)
                     ->displayFormat('d M Y')->live()
                     ->minDate(fn (Get $get) => $get('arrival_date') ? Carbon::parse($get('arrival_date'))->addDay() : null)
-                    ->after('arrival_date')
-                    ->validationMessages(['after' => 'Departure must be after the arrival date.']),
-                TextInput::make('adults')->label('Adults (18 years and above)')->integer()->minValue(1)->default(2)->required()
+                    ->requiredWith('arrival_date')->after('arrival_date')
+                    ->validationMessages([
+                        'after' => 'Departure must be after the arrival date.',
+                        'required_with' => 'Add the departure date too, or clear the arrival date.',
+                    ])
+                    ->afterStateUpdated(fn (Get $get, Set $set) => static::syncNights($get, $set)),
+                TextInput::make('total_nights')->label('Total nights')->integer()->minValue(1)->maxValue(30)->required()
+                    ->default(4)->live(onBlur: true)
+                    ->disabled(fn (Get $get) => static::datesNights($get) !== null)->dehydrated()
+                    ->helperText(fn (Get $get) => static::datesNights($get) !== null
+                        ? 'Counted from the dates: every night up to the day before departure.'
+                        : 'Required when there are no dates.'),
+                Text::make(fn (Get $get) => static::tripLength($get))->columnSpan(1),
+                TextInput::make('adults')->label('Adults')->integer()->minValue(1)->default(2)->required()
                     ->live(onBlur: true),
-                TextInput::make('children')->label('Children (below 18 years)')->integer()->minValue(0)->default(0)
+                TextInput::make('children')->label('Children (below 12 years)')->integer()->minValue(0)->default(0)
                     ->live(onBlur: true),
-                TextInput::make('children_ages')->label('Child ages (each below 18)')->placeholder('e.g. 8, 5')
+                TextInput::make('children_ages')->label('Child ages (each below 12)')->placeholder('e.g. 8, 5')->columnSpan(2)
                     ->visible(fn (Get $get) => (int) $get('children') > 0)
                     ->required(fn (Get $get) => (int) $get('children') > 0)
-                    ->helperText('One age per child, separated by commas. Guests aged 18 or more are adults.')
+                    ->helperText('One age per child, separated by commas. Guests aged 12 or more count as adults.')
                     ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
                         $msg = static::childAgesError((string) $value, (int) $get('children'));
                         if ($msg) {
@@ -67,12 +80,14 @@ class QuoteForm
                     ->options(fn (Get $get) => static::routeOptions($get))
                     ->placeholder('Custom (set nights below)')
                     ->helperText(fn (Get $get) => static::tripNights($get) !== null
-                        ? 'Showing routes with '.static::tripNights($get).' nights, to match the dates. Choose Custom for anything else.'
-                        : 'Pick the arrival and departure dates first to see the routes that fit.')
+                        ? 'Showing routes with '.static::tripNights($get).' nights. Choose Custom for anything else.'
+                        : 'Enter the total nights (or the dates) first to see the routes that fit.')
                     ->live()
                     ->afterStateUpdated(function ($state, Get $get, Set $set) {
                         $p = $state ? RoutePreset::find($state) : null;
                         if (! $p) {
+                            $set('addons', []);
+
                             return;
                         }
                         $set('stays', $p->stays);
@@ -84,7 +99,8 @@ class QuoteForm
                     }),
                 Select::make('category')->label('Hotel category')->options(Hotel::CATEGORIES)->default('deluxe')->required()
                     ->live()
-                    ->afterStateUpdated(fn (Get $get, Set $set) => $set('hotels', app(ItineraryBuilder::class)->hotels($get('stays') ?? [], $get('category')))),
+                    ->afterStateUpdated(fn (Get $get, Set $set) => $set('hotels', app(ItineraryBuilder::class)
+                        ->hotels($get('stays') ?? [], $get('category'), static::mealPlans($get('hotels'))))),
 
                 Repeater::make('stays')->label('Nights per place')->columnSpan(2)
                     ->disabled(fn (Get $get) => filled($get('route_preset_id')))->dehydrated()
@@ -104,15 +120,12 @@ class QuoteForm
                     ->default(fn () => static::defaultStays())
                     ->helperText(fn (Get $get) => filled($get('route_preset_id'))
                         ? 'Nights are fixed by the route. Choose "Custom" as the route to change them.'
-                        : 'The nights must add up to the nights between the dates. Neil with 0 nights = day visit on the way back from Havelock.'),
-                Select::make('meal_plan')->label('Meal plan')->options(Quote::MEAL_PLANS)->default('cp')->required()->live(),
-
-                CheckboxList::make('addons')->label('Add-ons')->options(RoutePreset::ADDONS)->columns(3)->columnSpanFull()
-                    ->live()->afterStateUpdated(fn (Get $get, Set $set) => static::rebuild($get, $set)),
+                        : 'The nights must add up to the total nights. Neil with 0 nights = day visit on the way back from Havelock.'),
+                Hidden::make('addons')->default([]),
                 Text::make(fn (Get $get) => static::summary($get))->columnSpanFull(),
             ]),
 
-            Section::make('3. Hotels')->description('Suggested from the category. Pick 1 to 3 hotels per place; they print as "A / B / C".')
+            Section::make('3. Hotels & meals')->description('Suggested from the category. Pick 1 to 3 hotels per place; they print as "A / B / C". Set the meal plan for each place.')
                 ->schema([
                     Repeater::make('hotels')->hiddenLabel()->schema([
                         Select::make('place_id')->label('Place')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))->required()->live(),
@@ -122,16 +135,20 @@ class QuoteForm
                                 ->mapWithKeys(fn ($h) => [(string) $h->id => $h->name.' · '.(Hotel::CATEGORIES[$h->category] ?? '')])),
                         Select::make('room')->label('Room type')->native(false)->selectablePlaceholder(false)
                             ->default('AC Room')->options(fn (Get $get) => static::roomOptions($get)),
-                    ])->columns(4)->reorderable(false)->addActionLabel('Add a place')
+                        Select::make('meal_plan')->label('Meal plan')->native(false)->selectablePlaceholder(false)->required()
+                            ->options(Quote::MEAL_PLANS)->default('cp'),
+                    ])->columns(5)->reorderable(false)->addActionLabel('Add a place')
                         ->default(fn () => app(ItineraryBuilder::class)->hotels(static::defaultStays(), 'deluxe')),
                 ]),
 
-            Section::make('4. Day plan')->description('Built automatically from the route and add-ons. Change a day, drag to reorder, or add a note for special requests.')
+            Section::make('4. Day plan')->description('Built automatically from the route. Change a day, drag to reorder, and remove or add main sights & activities for each day.')
                 ->schema([
                     Repeater::make('days')->hiddenLabel()->schema([
-                        Select::make('code')->label('Day')->required()->columnSpan(2)
-                            ->options(fn () => DayBlock::where('is_active', true)->orderBy('sort')->pluck('name', 'code')),
-                        TextInput::make('note')->label('Extra note on this day')->placeholder('Optional, e.g. Candle-light dinner arranged'),
+                        Select::make('code')->label('Day')->required()
+                            ->options(fn () => DayBlock::where('is_active', true)->orderBy('sort')->pluck('name', 'code'))
+                            ->live()->afterStateUpdated(fn ($state, Set $set) => $set('sights', app(ItineraryBuilder::class)->sightsFor($state))),
+                        Select::make('sights')->label('Main sights & activities')->multiple()->searchable()->columnSpan(2)
+                            ->options(fn () => Sight::options())->placeholder('None'),
                     ])
                     ->columns(3)->reorderableWithDragAndDrop()->addActionLabel('Add a day')
                     ->itemLabel(fn (array $state) => DayBlock::where('code', $state['code'] ?? '')->value('route'))
@@ -139,7 +156,13 @@ class QuoteForm
                     Hidden::make('plan_warnings')->dehydrated(false),
                 ]),
 
-            Section::make('5. Price')->columns(4)->schema([
+            Section::make('5. Notes')->schema([
+                Textarea::make('notes')->hiddenLabel()->rows(3)->maxLength(700)
+                    ->placeholder('Optional. Anything the guest should know, e.g. Honeymoon decoration arranged on Day 2.')
+                    ->helperText('Printed in the itinerary only when filled.'),
+            ]),
+
+            Section::make('6. Price')->columns(4)->schema([
                 Select::make('price_basis')->label('Price is')->options(Quote::PRICE_BASIS)->default('per_person')->required()->live(),
                 TextInput::make('amount')->label(fn (Get $get) => match ($get('price_basis')) {
                     'per_couple' => 'Amount per couple (₹)', 'total' => 'Total amount (₹)', default => 'Amount per adult (₹)',
@@ -155,19 +178,19 @@ class QuoteForm
                 TextInput::make('option_b_amount')->label('Option B amount (same basis, ₹)')->numeric()->columnSpan(2),
             ]),
 
-            Section::make('6. Extras')->collapsed()->columns(3)->schema([
+            Section::make('7. Extras')->collapsed()->columns(3)->schema([
                 TextInput::make('title')->label('Trip title on cover')->placeholder('Heritage, Islands & Hidden Wonders'),
                 TextInput::make('package_type')->placeholder('Auto: Family / Couple / Group Package'),
                 TextInput::make('valid_days')->label('Quote valid for (days)')->numeric()->default(7),
                 TextInput::make('vehicle')->columnSpan(2)->placeholder('Private AC car (sedan/SUV as per group size), point-to-point as per itinerary'),
                 Select::make('status')->options(Quote::STATUSES)->default('draft'),
-                Textarea::make('notes')->label('Internal notes (not printed)')->columnSpanFull()->rows(2),
+
             ]),
         ]);
     }
 
-    /** Nights between the arrival and departure dates, or null until both are set. */
-    public static function tripNights(Get $get, string $p = ''): ?int
+    /** Nights between the arrival and departure dates (every night up to the day before departure), or null. */
+    public static function datesNights(Get $get, string $p = ''): ?int
     {
         $a = $get($p.'arrival_date');
         $d = $get($p.'departure_date');
@@ -179,6 +202,21 @@ class QuoteForm
         return $n > 0 ? $n : null;
     }
 
+    /** Trip length: from the dates when both are set, else the Total nights field. */
+    public static function tripNights(Get $get, string $p = ''): ?int
+    {
+        $n = static::datesNights($get, $p) ?? (int) $get($p.'total_nights');
+
+        return $n > 0 ? $n : null;
+    }
+
+    public static function syncNights(Get $get, Set $set): void
+    {
+        if (($n = static::datesNights($get)) !== null) {
+            $set('total_nights', $n);
+        }
+    }
+
     public static function tripLength(Get $get): string
     {
         $n = static::tripNights($get);
@@ -186,7 +224,14 @@ class QuoteForm
         return $n ? "Trip: {$n} Night".($n == 1 ? '' : 's').' / '.($n + 1).' Days' : '';
     }
 
-    /** Active routes with as many nights as the dates allow (all routes until both dates are set), plus the chosen one. */
+    /** Meal plan per place already chosen in the hotel rows (place_id => plan). */
+    public static function mealPlans(?array $hotels): array
+    {
+        return collect($hotels ?? [])->filter(fn ($h) => filled($h['place_id'] ?? null))
+            ->mapWithKeys(fn ($h) => [(int) $h['place_id'] => $h['meal_plan'] ?? 'cp'])->all();
+    }
+
+    /** Active routes with the trip's number of nights (all routes until it is known), plus the chosen one. */
     public static function routeOptions(Get $get): array
     {
         $n = static::tripNights($get);
@@ -206,10 +251,11 @@ class QuoteForm
         if ($sum === $n) {
             return null;
         }
+        $what = static::datesNights($get) !== null
+            ? Carbon::parse($get('arrival_date'))->format('d M').' to '.Carbon::parse($get('departure_date'))->format('d M Y').' is'
+            : 'Total nights is';
 
-        return "The nights add up to {$sum}, but ".Carbon::parse($get('arrival_date'))->format('d M').' to '
-            .Carbon::parse($get('departure_date'))->format('d M Y')." is {$n} night".($n == 1 ? '' : 's')
-            .'. Change the nights or the dates.';
+        return "The nights add up to {$sum}, but {$what} {$n} night".($n == 1 ? '' : 's').'. Change the nights per place.';
     }
 
     public static function childAgesError(string $value, int $children): ?string
@@ -219,8 +265,8 @@ class QuoteForm
             if (! ctype_digit($age)) {
                 return 'Enter ages as whole numbers, e.g. 8, 5.';
             }
-            if ((int) $age >= 18) {
-                return "Age {$age} is 18 or above: count that guest as an adult.";
+            if ((int) $age >= 12) {
+                return "Age {$age} is 12 or above: count that guest as an adult.";
             }
         }
         if ($children > 0 && count($parts) !== $children) {
@@ -267,7 +313,7 @@ class QuoteForm
             $set($p.'days', $r['days']);
             $set($p.'plan_warnings', implode(' ', $r['warnings']));
         }
-        $set($p.'hotels', $b->hotels($stays, $get($p.'category') ?: 'deluxe'));
+        $set($p.'hotels', $b->hotels($stays, $get($p.'category') ?: 'deluxe', static::mealPlans($get($p.'hotels'))));
     }
 
     public static function summary(Get $get): string
@@ -280,7 +326,7 @@ class QuoteForm
         }
         $trip = static::tripNights($get);
         if ($trip !== null && $trip !== $nights) {
-            $out .= " · ⚠ The dates are {$trip} nights";
+            $out .= " · ⚠ The trip is {$trip} nights";
         }
         $days = count($get('days') ?? []);
         if ($days && $days !== $nights + 1) {

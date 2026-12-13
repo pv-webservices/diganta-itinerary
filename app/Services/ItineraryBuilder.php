@@ -7,8 +7,8 @@ use App\Models\Hotel;
 use App\Models\Place;
 
 /**
- * Turns a few staff choices (nights per island + add-ons) into a full day plan
- * and default hotel suggestions, following the order Diganta has always used.
+ * Turns a few staff choices (nights per island) into a full day plan with its
+ * auto-selected sights, and default hotel suggestions, following Diganta's usual order.
  */
 class ItineraryBuilder
 {
@@ -19,7 +19,7 @@ class ItineraryBuilder
     /**
      * @param  array  $stays  [{place_id, nights}] nights per place (Neil with 0 nights = day visit)
      * @param  array  $addons  ['ross_northbay', 'baratang', 'elephant']
-     * @return array{days: array<int, array{code: string, note: ?string}>, warnings: string[]}
+     * @return array{days: array<int, array{code: string, sights: string[]}>, warnings: string[]}
      */
     public function days(array $stays, array $addons = []): array
     {
@@ -133,8 +133,11 @@ class ItineraryBuilder
         return ['days' => $this->wrap($codes), 'warnings' => $warnings];
     }
 
-    /** One row per place in the order guests reach it, with up to 3 hotels of the chosen category. */
-    public function hotels(array $stays, string $category): array
+    /**
+     * One row per place in the order guests reach it, with up to 3 hotels of the chosen category.
+     * $mealPlans keeps the meal plan already chosen per place (place_id => plan).
+     */
+    public function hotels(array $stays, string $category, array $mealPlans = []): array
     {
         $rows = [];
         foreach ($stays as $s) {
@@ -144,7 +147,8 @@ class ItineraryBuilder
             }
             $ids = Hotel::where('place_id', $pid)->where('is_active', true)
                 ->where('category', $category)->orderBy('sort')->limit(3)->pluck('id')->all();
-            $rows[$pid] = ['place_id' => $pid, 'hotel_ids' => array_map('strval', $ids), 'room' => 'AC Room'];
+            $rows[$pid] = ['place_id' => $pid, 'hotel_ids' => array_map('strval', $ids), 'room' => 'AC Room',
+                'meal_plan' => $mealPlans[$pid] ?? 'cp'];
         }
 
         return array_values($rows);
@@ -158,8 +162,20 @@ class ItineraryBuilder
         return $this->wrap(array_values(array_filter($codes, fn ($c) => in_array($c, $known, true))));
     }
 
+    /** The sights & activities a day plan selects automatically (ids as strings, as the form uses them). */
+    public function sightsFor(?string $code): array
+    {
+        $ids = $code ? (DayBlock::where('code', $code)->value('sight_ids') ?? '[]') : '[]';
+        $ids = is_array($ids) ? $ids : (json_decode($ids, true) ?: []);
+
+        return array_values(array_map('strval', $ids));
+    }
+
     private function wrap(array $codes): array
     {
-        return array_map(fn ($c) => ['code' => $c, 'note' => null], $codes);
+        $auto = DayBlock::whereIn('code', $codes)->get(['code', 'sight_ids'])
+            ->mapWithKeys(fn (DayBlock $b) => [$b->code => array_map('strval', $b->sight_ids ?? [])]);
+
+        return array_map(fn ($c) => ['code' => $c, 'sights' => $auto[$c] ?? []], $codes);
     }
 }
