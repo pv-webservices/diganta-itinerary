@@ -77,7 +77,7 @@ class ItineraryTest extends TestCase
             ->assertOk()->assertSee('DTPL-YK'.now()->format('y').'-50001')->assertSee('₹1,11,300')->assertSee('Download PDF')
             ->assertSee('Ferry tickets included')
             ->assertSee('Call Yogesh Kumar', false)->assertSee('+91 90000 11111')->assertDontSee('Binoy')
-            ->assertDontSee('Ajay Kumar')->assertDontSee('Start:')->assertDontSee('Main sights')->assertDontSee('>Notes<', false);
+            ->assertDontSee('Ajay Kumar')->assertDontSee('Start:')->assertDontSee('<th>Main sights</th>', false)->assertDontSee('>Notes<', false);
     }
 
     public function test_print_view_needs_login(): void
@@ -253,8 +253,18 @@ class ItineraryTest extends TestCase
 
         // Afternoon / Evening lines give way to the chosen sights.
         $arrival = $data['days'][0]['timeline'];
-        $this->assertSame(['Arrival', 'Sights & activities'], array_column($arrival, 't'));
+        $this->assertSame(['Arrival', 'Main sights'], array_column($arrival, 't'));
         $this->assertSame("Cellular Jail, Corbyn's Cove Beach", $arrival[1]['a']);
+
+        // Each day has its own main sights, activities and note.
+        $days = $q->days;
+        $days[1]['activities'] = [(string) \App\Models\Sight::where('name', 'Sea Walk')->value('id')];
+        $days[1]['note'] = 'Candle-light dinner tonight';
+        $q->update(['days' => $days]);
+        $day2 = app(BookingData::class)->for($q->fresh())['days'][1];
+        $this->assertSame(['Sea Walk'], $day2['activities']);
+        $this->assertContains(['t' => 'Activities', 'a' => 'Sea Walk'], $day2['timeline']);
+        $this->assertSame(['t' => 'Note', 'a' => 'Candle-light dinner tonight'], end($day2['timeline']));
 
         $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
             ->assertSee('6 Nights / 7 Days')->assertSee('Honeymoon decoration on Day 2')->assertSee('>Notes<', false)
@@ -273,11 +283,17 @@ class ItineraryTest extends TestCase
         $this->assertSame(4, (int) $lw->get('data.total_nights'));
         $this->assertTrue($lw->instance()->form->getComponent('total_nights')->isDisabled());
 
-        // Sights on a day can be changed and are saved.
+        // Main sights, activities and a note on a day can be changed and are saved separately.
         $days = $lw->get('data.days');
         $first = array_key_first($days);
         $this->assertNotEmpty($days[$first]['sights']);
-        $lw->set("data.days.{$first}.sights", [])->call('create')->assertHasNoFormErrors();
-        $this->assertSame([], array_values(Quote::where('client_name', 'Dated')->first()->days)[0]['sights']);
+        $this->assertSame([], $days[$first]['activities']);
+        $walk = (string) \App\Models\Sight::where('name', 'Sea Walk')->value('id');
+        $lw->set("data.days.{$first}.sights", [])->set("data.days.{$first}.activities", [$walk])
+            ->set("data.days.{$first}.note", 'Bring swimwear')->call('create')->assertHasNoFormErrors();
+        $saved = array_values(Quote::where('client_name', 'Dated')->first()->days)[0];
+        $this->assertSame([], $saved['sights']);
+        $this->assertEquals([$walk], $saved['activities']);
+        $this->assertSame('Bring swimwear', $saved['note']);
     }
 }

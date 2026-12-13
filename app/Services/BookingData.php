@@ -53,16 +53,23 @@ class BookingData
                 continue;
             }
             $n = count($days) + 1;
-            $sightIds = array_key_exists('sights', $row) ? (array) $row['sights'] : ($b->sight_ids ?? []);
-            $sights = collect($sightIds)->map(fn ($id) => $sightNames[$id] ?? null)->filter()->values()->all();
+            $picked = match (true) {
+                array_key_exists('activities', $row) => ['sights' => (array) ($row['sights'] ?? []), 'activities' => (array) $row['activities']],
+                array_key_exists('sights', $row) => Sight::split((array) $row['sights']),   // saved before the split
+                default => Sight::split($b->sight_ids ?? []),
+            };
+            $names = fn (array $ids) => collect($ids)->map(fn ($id) => $sightNames[$id] ?? null)->filter()->values()->all();
+            $sights = $names($picked['sights']);
+            $activities = $names($picked['activities']);
             $stay = $b->stay_place_id ? ($places[$b->stay_place_id] ?? '') : '';
             $days[] = [
                 'n' => $n,
                 'date' => $fmt($n),
                 'route' => $b->route,
                 'photo' => $b->photo ?: 'g1.jpg',
-                'timeline' => $this->timeline($b->timeline ?? [], $sights, $row['note'] ?? null),
+                'timeline' => $this->timeline($b->timeline ?? [], $sights, $activities, $row['note'] ?? null),
                 'sights' => $sights,
+                'activities' => $activities,
                 'tip' => $b->tip,
                 'stay' => $stay,
                 'meals' => '',
@@ -261,15 +268,19 @@ class BookingData
         ];
     }
 
-    /** The day's timeline with Afternoon / Evening lines replaced by the chosen sights & activities. */
-    private function timeline(array $rows, array $sights, ?string $note): array
+    /** The day's timeline with Afternoon / Evening lines replaced by the chosen main sights and activities, then the day's note. */
+    private function timeline(array $rows, array $sights, array $activities, ?string $note): array
     {
+        $picked = array_values(array_filter([
+            $sights ? ['t' => 'Main sights', 'a' => implode(', ', $sights)] : null,
+            $activities ? ['t' => 'Activities', 'a' => implode(', ', $activities)] : null,
+        ]));
         $out = [];
         $placed = false;
         foreach ($rows as $r) {
             if (preg_match('/afternoon|evening/i', (string) ($r['t'] ?? ''))) {
-                if (! $placed && $sights) {
-                    $out[] = ['t' => 'Sights & activities', 'a' => implode(', ', $sights)];
+                if (! $placed) {
+                    array_push($out, ...$picked);
                 }
                 $placed = true;
 
@@ -277,11 +288,11 @@ class BookingData
             }
             $out[] = $r;
         }
-        if (! $placed && $sights) {
-            $out[] = ['t' => 'Sights & activities', 'a' => implode(', ', $sights)];
+        if (! $placed) {
+            array_push($out, ...$picked);
         }
         if (filled($note)) {
-            $out[] = ['t' => 'Note', 'a' => $note];
+            $out[] = ['t' => 'Note', 'a' => trim($note)];
         }
 
         return $out;

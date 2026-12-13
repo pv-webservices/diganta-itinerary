@@ -19,16 +19,28 @@ class Sight extends Model
         return $this->belongsTo(Place::class);
     }
 
-    /** Options for the day-plan picker, grouped by place, activities last. */
-    public static function options(): array
+    /** Options for the day-plan pickers, grouped by place, activities last. Pass a type for one list only. */
+    public static function options(?string $type = null): array
     {
         $out = [];
-        foreach (static::with('place')->where('is_active', true)->get()
+        foreach (static::with('place')->where('is_active', true)->when($type, fn ($q) => $q->where('type', $type))->get()
             ->sortBy(fn (self $s) => [$s->type === 'activity' ? 1 : 0, $s->place?->sort ?? 99, $s->sort]) as $s) {
             $group = $s->type === 'activity' ? 'Activities' : ($s->place?->name ?? 'Other sights');
             $out[$group][(string) $s->id] = $s->name;
         }
 
-        return $out;
+        return $type === 'activity' ? ($out['Activities'] ?? []) : $out;
+    }
+
+    /** Split sight ids into main sights and activities (ids as strings, as the form uses them). */
+    public static function split(array $ids): array
+    {
+        $ids = array_values(array_map('strval', $ids));
+        $activities = array_map('strval', static::whereIn('id', $ids)->where('type', 'activity')->pluck('id')->all());
+
+        return [
+            'sights' => array_values(array_diff($ids, $activities)),
+            'activities' => array_values(array_intersect($ids, $activities)),
+        ];
     }
 }

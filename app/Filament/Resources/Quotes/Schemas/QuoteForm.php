@@ -141,22 +141,30 @@ class QuoteForm
                         ->default(fn () => app(ItineraryBuilder::class)->hotels(static::defaultStays(), 'deluxe')),
                 ]),
 
-            Section::make('4. Day plan')->description('Built automatically from the route. Change a day, drag to reorder, and remove or add main sights & activities for each day.')
+            Section::make('4. Day plan')->description('Built automatically from the route. Change a day, drag to reorder, and set the main sights, activities and a note for each day.')
                 ->schema([
                     Repeater::make('days')->hiddenLabel()->schema([
-                        Select::make('code')->label('Day')->required()
+                        Select::make('code')->label('Day')->required()->columnSpan(2)
                             ->options(fn () => DayBlock::where('is_active', true)->orderBy('sort')->pluck('name', 'code'))
-                            ->live()->afterStateUpdated(fn ($state, Set $set) => $set('sights', app(ItineraryBuilder::class)->sightsFor($state))),
-                        Select::make('sights')->label('Main sights & activities')->multiple()->searchable()->columnSpan(2)
-                            ->options(fn () => Sight::options())->placeholder('None'),
+                            ->live()->afterStateUpdated(function ($state, Set $set) {
+                                $auto = app(ItineraryBuilder::class)->sightsFor($state);
+                                $set('sights', $auto['sights']);
+                                $set('activities', $auto['activities']);
+                            }),
+                        Select::make('sights')->label('Main sights')->multiple()->searchable()->columnSpan(2)
+                            ->options(fn () => Sight::options('sight'))->placeholder('None'),
+                        Select::make('activities')->label('Activities')->multiple()->searchable()->columnSpan(2)
+                            ->options(fn () => Sight::options('activity'))->placeholder('None'),
+                        Textarea::make('note')->label('Note for this day')->rows(2)->maxLength(300)->columnSpanFull()
+                            ->placeholder('Optional. Printed on this day only, e.g. Candle-light dinner tonight.'),
                     ])
-                    ->columns(3)->reorderableWithDragAndDrop()->addActionLabel('Add a day')
+                    ->columns(6)->reorderableWithDragAndDrop()->addActionLabel('Add a day')
                     ->itemLabel(fn (array $state) => DayBlock::where('code', $state['code'] ?? '')->value('route'))
                     ->default(fn () => app(ItineraryBuilder::class)->days(static::defaultStays())['days']),
                     Hidden::make('plan_warnings')->dehydrated(false),
                 ]),
 
-            Section::make('5. Notes')->schema([
+            Section::make('5. Notes for the whole trip')->schema([
                 Textarea::make('notes')->hiddenLabel()->rows(3)->maxLength(700)
                     ->placeholder('Optional. Anything the guest should know, e.g. Honeymoon decoration arranged on Day 2.')
                     ->helperText('Printed in the itinerary only when filled.'),

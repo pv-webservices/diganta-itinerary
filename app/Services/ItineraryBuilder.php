@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\DayBlock;
+use App\Models\Sight;
 use App\Models\Hotel;
 use App\Models\Place;
 
@@ -162,20 +163,23 @@ class ItineraryBuilder
         return $this->wrap(array_values(array_filter($codes, fn ($c) => in_array($c, $known, true))));
     }
 
-    /** The sights & activities a day plan selects automatically (ids as strings, as the form uses them). */
+    /**
+     * The main sights and activities a day plan selects automatically (ids as strings, as the form uses them).
+     *
+     * @return array{sights: string[], activities: string[]}
+     */
     public function sightsFor(?string $code): array
     {
-        $ids = $code ? (DayBlock::where('code', $code)->value('sight_ids') ?? '[]') : '[]';
-        $ids = is_array($ids) ? $ids : (json_decode($ids, true) ?: []);
+        $ids = $code ? (DayBlock::where('code', $code)->first()?->sight_ids ?? []) : [];
 
-        return array_values(array_map('strval', $ids));
+        return Sight::split($ids);
     }
 
     private function wrap(array $codes): array
     {
         $auto = DayBlock::whereIn('code', $codes)->get(['code', 'sight_ids'])
-            ->mapWithKeys(fn (DayBlock $b) => [$b->code => array_map('strval', $b->sight_ids ?? [])]);
+            ->mapWithKeys(fn (DayBlock $b) => [$b->code => Sight::split($b->sight_ids ?? [])]);
 
-        return array_map(fn ($c) => ['code' => $c, 'sights' => $auto[$c] ?? []], $codes);
+        return array_map(fn ($c) => ['code' => $c, ...($auto[$c] ?? ['sights' => [], 'activities' => []]), 'note' => ''], $codes);
     }
 }
