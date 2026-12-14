@@ -12,7 +12,7 @@ class Sight extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['is_active' => 'boolean'];
+    protected $casts = ['is_active' => 'boolean', 'is_complimentary' => 'boolean'];
 
     public function place(): BelongsTo
     {
@@ -30,6 +30,13 @@ class Sight extends Model
         }
 
         return $type === 'activity' ? ($out['Activities'] ?? []) : $out;
+    }
+
+    /** Active activities marked complimentary, for the Complimentary activities page of every itinerary. */
+    public static function complimentary(): \Illuminate\Support\Collection
+    {
+        return static::where('type', 'activity')->where('is_complimentary', true)->where('is_active', true)
+            ->orderBy('sort')->orderBy('name')->get();
     }
 
     /** Split sight ids into main sights and activities (ids as strings, as the form uses them). */

@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources\Sights\Schemas;
 
+use App\Filament\Pages\ImageSettings;
 use App\Models\DayBlock;
 use App\Models\Place;
 use App\Models\Sight;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -39,6 +41,17 @@ class SightForm
                         }
                     }
                 }),
+            Section::make('Complimentary activity')->columnSpanFull()->columns(2)
+                ->visible(fn (Get $get) => $get('type') === 'activity')
+                ->description('Complimentary activities are printed with their photo on the "Complimentary activities" page of every itinerary.')
+                ->schema([
+                    Toggle::make('is_complimentary')->label('Complimentary (free for the guest)')->live()->columnSpanFull(),
+                    ImageSettings::upload('photo', 'activities')->label('Photo')->maxSize(1024)
+                        ->required(fn (Get $get) => (bool) $get('is_complimentary'))
+                        ->helperText('Landscape JPG, about 1200 × 900 px (4 : 3), under 300 KB. Cropped to fit, keep the subject in the centre.'),
+                    TextInput::make('description')->label('Short line under the photo (optional)')->maxLength(160)
+                        ->placeholder('e.g. 10-minute ride at Havelock, life jacket and guide included'),
+                ]),
             TextInput::make('sort')->numeric()->default(0),
             Toggle::make('is_active')->label('Active (shown in the list)')->default(true)->inline(false),
         ]);

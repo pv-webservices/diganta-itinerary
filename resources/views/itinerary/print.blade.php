@@ -10,7 +10,9 @@
     $tel = fn (?string $p) => preg_replace('/[^0-9+]/', '', (string) $p);
     $perPage = 4;
     $dayChunks = array_chunk($b['days'], $perPage);
-    $total = 6 + count($dayChunks);
+    $comp = $b['complimentary'] ?? [];
+    $hasComp = count($comp) > 0;
+    $total = 6 + count($dayChunks) + ($hasComp ? 1 : 0);
     $pHotels = 3 + count($dayChunks);
     $fileName = 'Diganta-Itinerary-'.$quote['no'].'-'.\Illuminate\Support\Str::slug($guest['name']);
 @endphp
@@ -253,8 +255,29 @@
   {!! $footer($pHotels + 1) !!}
 </section>
 
+{{-- ========== COMPLIMENTARY ACTIVITIES (only when the admin has marked some) ========== --}}
+@if ($hasComp)
+<section class="page">
+  {!! $header('Complimentary activities', 'Included free with your trip') !!}
+  <div class="body">
+    <div class="sec">{!! $icon('gift') !!} On the house from Diganta</div>
+    <div class="comp {{ count($comp) <= 4 ? 'c2' : 'c3' }}">
+      @foreach (array_slice($comp, 0, 12) as $a)
+      <div class="ca">
+        <div class="ph" style="background-image:url({{ $img($a['photo']) }})"><span class="free">{!! $icon('gift') !!} Complimentary</span></div>
+        <b>{{ $a['name'] }}</b>
+        @if ($a['text'] !== '')<span>{{ $a['text'] }}</span>@endif
+      </div>
+      @endforeach
+    </div>
+    <div class="note" style="margin-top:4mm"><b class="h">Good to know</b>Complimentary activities run as per weather, sea conditions and the operator's safety rules. {{ filled($contact['name'] ?? null) ? $contact['name'] : 'Your Diganta contact' }} confirms the day and time during the trip.</div>
+  </div>
+  {!! $footer($pHotels + 2) !!}
+</section>
+@endif
+
 {{-- ========== POLICIES ========== --}}
-@include('itinerary._policies', ['n' => $pHotels + 2])
+@include('itinerary._policies', ['n' => $pHotels + 2 + ($hasComp ? 1 : 0)])
 
 {{-- ========== BEFORE YOU GO ========== --}}
 <section class="page">

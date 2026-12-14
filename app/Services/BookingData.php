@@ -249,6 +249,8 @@ class BookingData
             'faqs' => ContentItem::listFor('faq', $plan)->map(fn ($i) => $mixed && $i->condition !== 'always'
                 ? ['q' => 'Which meals are included?', 'a' => collect($planByPlace)->map(fn ($p, $place) => $place.': '.strtolower(self::MEAL_LABELS[$p] ?? $p))->implode('; ').'.']
                 : ['q' => $i->text, 'a' => $i->detail])->all(),
+            'complimentary' => Sight::complimentary()
+                ->map(fn (Sight $s) => ['name' => $s->name, 'photo' => $s->photo, 'text' => (string) $s->description])->values()->all(),
             'partners' => $brand['partners'] ?? [],
             'reviews' => $brand['reviews'] ?? [],
             'certifications' => $brand['certifications'] ?? [],

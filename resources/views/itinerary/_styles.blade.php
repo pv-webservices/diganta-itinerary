@@ -177,6 +177,15 @@ table.days td.st{white-space:nowrap;font-weight:600;color:var(--teal)}
 table.days td.rt{font-weight:600;color:var(--navy);white-space:nowrap}
 
 /* day cards */
+.comp{display:grid;gap:4.5mm}
+.comp.c2{grid-template-columns:1fr 1fr}
+.comp.c3{grid-template-columns:1fr 1fr 1fr;gap:3.5mm}
+.comp .ca{border:1px solid var(--line);border-radius:3.5mm;padding:2.6mm;background:#fff;break-inside:avoid}
+.comp .ph{aspect-ratio:4/3;border-radius:2.5mm;background:var(--tint) center/cover;position:relative;margin-bottom:2.2mm}
+.comp .free{position:absolute;left:2mm;top:2mm;display:inline-flex;align-items:center;gap:1mm;background:var(--yellow);color:var(--navy);font-weight:700;font-size:7.4pt;border-radius:10mm;padding:.6mm 2.2mm}
+.comp .ca>b{display:block;font-family:Poppins;font-weight:600;color:var(--navy);font-size:10pt;line-height:1.25}
+.comp.c3 .ca>b{font-size:9pt}
+.comp .ca>span{display:block;color:var(--grey);font-size:8.2pt;margin-top:.8mm;line-height:1.35}
 .card{display:grid;grid-template-columns:52mm 1fr;gap:5mm;border:1px solid var(--line);border-radius:3.5mm;padding:3.2mm;margin-bottom:4.2mm;background:#fff;break-inside:avoid}
 .card .ph{border-radius:2.5mm;background:var(--tint) center/cover;position:relative;min-height:47mm}
 .card .ph .dn{position:absolute;left:2mm;top:2mm;background:var(--yellow);color:var(--navy);font-family:Poppins;font-weight:700;border-radius:2mm;padding:.8mm 2.2mm;font-size:8pt;line-height:1.15;text-align:center}

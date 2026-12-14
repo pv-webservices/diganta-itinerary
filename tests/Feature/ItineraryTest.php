@@ -306,4 +306,28 @@ class ItineraryTest extends TestCase
         $this->assertEquals([$walk], $saved['activities']);
         $this->assertSame('Bring swimwear', $saved['note']);
     }
+
+    public function test_complimentary_activities_page(): void
+    {
+        $u = User::factory()->create(['name' => 'Yogesh Kumar', 'phone' => '9000011111']);
+        $q = $this->quoteFor($u);
+
+        // None marked: no extra page.
+        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+            ->assertSee('8 pages')->assertDontSee('Complimentary activities');
+
+        // A complimentary activity needs a photo.
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        Livewire::test(\App\Filament\Resources\Sights\Pages\CreateSight::class)
+            ->set('data.name', 'Free kayak')->set('data.type', 'activity')->set('data.is_complimentary', true)
+            ->call('create')->assertHasFormErrors(['photo']);
+
+        \App\Models\Sight::where('name', 'Jet Skiing')->update([
+            'is_complimentary' => true, 'photo' => 'uploads/activities/jet.jpg', 'description' => '10-minute ride at Havelock',
+        ]);
+        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+            ->assertSee('9 pages')->assertSee('Complimentary activities')->assertSee('Jet Skiing')
+            ->assertSee('10-minute ride at Havelock')->assertSee('uploads/activities/jet.jpg')
+            ->assertSee('Quote '.$q->quote_no.' · 9 / 9', false);
+    }
 }
