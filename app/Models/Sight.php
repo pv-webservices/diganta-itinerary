@@ -32,7 +32,7 @@ class Sight extends Model
         return $type === 'activity' ? ($out['Activities'] ?? []) : $out;
     }
 
-    /** Active activities marked complimentary, for the Complimentary activities page of every itinerary. */
+    /** Active activities marked complimentary: the list staff pick from in section 5 of an itinerary. */
     public static function complimentary(): \Illuminate\Support\Collection
     {
         return static::where('type', 'activity')->where('is_complimentary', true)->where('is_active', true)

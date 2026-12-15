@@ -32,7 +32,7 @@ class SightsTable
 
         $unmark = fn () => Action::make('unmark')->label('Remove')->icon('heroicon-o-minus-circle')->color('danger')
             ->requiresConfirmation()->modalHeading('Remove from complimentary activities?')
-            ->modalDescription('It stays in the Activities list and is no longer printed on the Complimentary activities page.')
+            ->modalDescription('It stays in the Activities list and can no longer be ticked on itineraries.')
             ->action(fn (Sight $r) => $r->update(['is_complimentary' => false]));
 
         return $table->defaultSort('sort')

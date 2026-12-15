@@ -70,7 +70,7 @@ class SightForm
                 ]
                 : ($kind === 'activity'
                     ? [Section::make('Complimentary activity')->columnSpanFull()->columns(2)
-                        ->description('Complimentary activities are printed with their photo on the "Complimentary activities" page of every itinerary.')
+                        ->description('Complimentary activities can be ticked in section 5 of an itinerary. The ticked ones print with their photo on the "Complimentary activities" page.')
                         ->schema([
                             Toggle::make('is_complimentary')->label('Complimentary (free for the guest)')->live()->columnSpanFull(),
                             static::photo()->required(fn (Get $get) => (bool) $get('is_complimentary')),

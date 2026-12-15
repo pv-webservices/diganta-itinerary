@@ -170,9 +170,12 @@ class BookingData
         $company = Setting::get('company', []);
         $brand = Setting::get('branding', []);
         // The staff member who made the itinerary is the guest's contact everywhere in it.
-        $contact = $q->user && filled($q->user->phone)
-            ? ['name' => $q->user->name, 'phone' => $q->user->phone, 'role' => 'Your travel expert · bookings, payments and help on the trip']
-            : ($company['team'][0] ?? ['name' => $company['name'] ?? '', 'phone' => $company['phone'] ?? '', 'role' => '']);
+        // Never another team member: without a mobile on the maker's profile, the office number is shown with their name.
+        $contact = [
+            'name' => $q->user?->name ?: ($company['name'] ?? 'Diganta Travels'),
+            'phone' => filled($q->user?->phone) ? $q->user->phone : ($company['phone'] ?? ''),
+            'role' => 'Your travel expert · bookings, payments and help on the trip',
+        ];
         $contact['tel'] = preg_replace('/[^0-9+]/', '', (string) $contact['phone']);
         if ($q->user && filled($q->user->phone)) {
             $company['phone'] = $contact['phone'];
@@ -217,7 +220,7 @@ class BookingData
                 'notes' => trim((string) $q->notes),
             ],
             'badges' => array_values(array_filter([
-                ['icon' => 'hotel', 'label' => "AC rooms, {$nights} nights"],
+                ['icon' => 'hotel', 'label' => 'AC rooms, '.max($dayCount - 1, 0).' nights'],
                 $this->mealBadge($counts) ? ['icon' => 'coffee', 'label' => $this->mealBadge($counts)] : null,
                 ['icon' => 'car', 'label' => 'Private AC car'],
                 $ferries ? ['icon' => 'ship', 'label' => 'Ferry tickets included'] : null,
@@ -249,7 +252,7 @@ class BookingData
             'faqs' => ContentItem::listFor('faq', $plan)->map(fn ($i) => $mixed && $i->condition !== 'always'
                 ? ['q' => 'Which meals are included?', 'a' => collect($planByPlace)->map(fn ($p, $place) => $place.': '.strtolower(self::MEAL_LABELS[$p] ?? $p))->implode('; ').'.']
                 : ['q' => $i->text, 'a' => $i->detail])->all(),
-            'complimentary' => Sight::complimentary()
+            'complimentary' => ($q->complimentary ? Sight::complimentary()->whereIn('id', array_map('intval', (array) $q->complimentary_ids)) : collect())
                 ->map(fn (Sight $s) => ['name' => $s->name, 'photo' => $s->photo, 'text' => (string) $s->description])->values()->all(),
             'partners' => $brand['partners'] ?? [],
             'reviews' => $brand['reviews'] ?? [],

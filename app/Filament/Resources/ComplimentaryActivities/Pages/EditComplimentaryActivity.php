@@ -14,7 +14,7 @@ class EditComplimentaryActivity extends EditRecord
     {
         return [
             Action::make('unmark')->label('Remove from complimentary')->color('danger')->requiresConfirmation()
-                ->modalDescription('It stays in the Activities list and is no longer printed on the Complimentary activities page.')
+                ->modalDescription('It stays in the Activities list and can no longer be ticked on itineraries.')
                 ->action(function () {
                     $this->record->update(['is_complimentary' => false]);
                     $this->redirect(ComplimentaryActivityResource::getUrl('index'));

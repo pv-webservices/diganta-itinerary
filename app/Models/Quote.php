@@ -39,6 +39,8 @@ class Quote extends Model
         'addons' => 'array',
         'hotels' => 'array',
         'days' => 'array',
+        'complimentary' => 'boolean',
+        'complimentary_ids' => 'array',
         'gst_pct' => 'float',
     ];
 

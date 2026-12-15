@@ -11,11 +11,13 @@ use App\Models\Sight;
 use App\Services\ItineraryBuilder;
 use App\Support\Money;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -158,19 +160,41 @@ class QuoteForm
                         Textarea::make('note')->label('Note for this day')->rows(2)->maxLength(300)->columnSpanFull()
                             ->placeholder('Optional. Printed on this day only, e.g. Candle-light dinner tonight.'),
                     ])
+                    ->rule(fn (Get $get) => function (string $attribute, $value, \Closure $fail) use ($get) {
+                        if ($msg = static::dayPlanError($get, (array) $value)) {
+                            $fail($msg);
+                        }
+                    })
                     ->columns(6)->reorderableWithDragAndDrop()->addActionLabel('Add a day')
                     ->itemLabel(fn (array $state) => DayBlock::where('code', $state['code'] ?? '')->value('route'))
                     ->default(fn () => app(ItineraryBuilder::class)->days(static::defaultStays())['days']),
                     Hidden::make('plan_warnings')->dehydrated(false),
                 ]),
 
-            Section::make('5. Notes for the whole trip')->schema([
+            Section::make('5. Complimentary activities')
+                ->description('Free activities for this guest. Only the ones ticked here are printed, on their own page after the day-by-day plan.')
+                ->schema([
+                    Toggle::make('complimentary')->label('Give complimentary activities')->live()
+                        ->afterStateUpdated(function ($state, Get $get, Set $set) {
+                            if ($state && blank($get('complimentary_ids'))) {
+                                $set('complimentary_ids', array_map('strval', Sight::complimentary()->pluck('id')->all()));
+                            }
+                        }),
+                    CheckboxList::make('complimentary_ids')->label('Choose the activities')->columns(3)
+                        ->options(fn () => Sight::complimentary()->pluck('name', 'id')->mapWithKeys(fn ($n, $id) => [(string) $id => $n])->all())
+                        ->visible(fn (Get $get) => (bool) $get('complimentary'))
+                        ->required(fn (Get $get) => (bool) $get('complimentary'))
+                        ->validationMessages(['required' => 'Tick at least one activity, or switch complimentary activities off.'])
+                        ->helperText('The list comes from Content library → Complimentary activities.'),
+                ]),
+
+            Section::make('6. Notes for the whole trip')->schema([
                 Textarea::make('notes')->hiddenLabel()->rows(3)->maxLength(700)
                     ->placeholder('Optional. Anything the guest should know, e.g. Honeymoon decoration arranged on Day 2.')
                     ->helperText('Printed in the itinerary only when filled.'),
             ]),
 
-            Section::make('6. Price')->columns(4)->schema([
+            Section::make('7. Price')->columns(4)->schema([
                 Select::make('price_basis')->label('Price is')->options(Quote::PRICE_BASIS)->default('per_person')->required()->live(),
                 TextInput::make('amount')->label(fn (Get $get) => match ($get('price_basis')) {
                     'per_couple' => 'Amount per couple (₹)', 'total' => 'Total amount (₹)', default => 'Amount per adult (₹)',
@@ -183,7 +207,7 @@ class QuoteForm
                 Text::make(fn (Get $get) => static::priceSummary($get))->columnSpan(1),
             ]),
 
-            Section::make('7. Extras')->collapsed()->columns(3)->schema([
+            Section::make('8. Extras')->collapsed()->columns(3)->schema([
                 TextInput::make('title')->label('Trip title on cover')->placeholder('Heritage, Islands & Hidden Wonders'),
                 TextInput::make('package_type')->placeholder('Auto: Family / Couple / Group Package'),
                 TextInput::make('valid_days')->label('Quote valid for (days)')->numeric()->default(7),
@@ -238,6 +262,9 @@ class QuoteForm
                 $data[$k] = $default;
             }
         }
+        if (array_key_exists('complimentary', $data) && ! $data['complimentary']) {
+            $data['complimentary_ids'] = null;
+        }
         if ((int) ($data['children'] ?? 0) === 0) {
             $data['children_ages'] = null;
         }
@@ -283,6 +310,51 @@ class QuoteForm
             : 'Total nights is';
 
         return "The nights add up to {$sum}, but {$what} {$n} night".($n == 1 ? '' : 's').'. Change the nights per place.';
+    }
+
+    /**
+     * The day plan must match the trip: nights + 1 days, and the same nights in each place as "Nights per place",
+     * so the cover, the tables, the hotel nights and the day cards all show the same counts.
+     */
+    public static function dayPlanError(Get $get, array $days): ?string
+    {
+        $nights = static::tripNights($get);
+        if ($nights === null) {
+            return null;
+        }
+        $days = array_values(array_filter($days, fn ($d) => filled($d['code'] ?? null)));
+        if (count($days) !== $nights + 1) {
+            return 'The day plan has '.count($days).' days, but a '.$nights.'-night trip has '.($nights + 1)
+                .' days. Add or remove days, or pick the route again to rebuild the plan.';
+        }
+        $places = Place::pluck('name', 'id');
+        $stayOf = DayBlock::whereIn('code', array_column($days, 'code'))->pluck('stay_place_id', 'code');
+        $plan = [];
+        foreach ($days as $d) {
+            if ($id = $stayOf[$d['code']] ?? null) {
+                $plan[$id] = ($plan[$id] ?? 0) + 1;
+            }
+        }
+        $want = [];
+        foreach ($get('stays') ?? [] as $s) {
+            if (filled($s['place_id'] ?? null) && (int) ($s['nights'] ?? 0) > 0) {
+                $want[$s['place_id']] = ($want[$s['place_id']] ?? 0) + (int) $s['nights'];
+            }
+        }
+        foreach (array_unique([...array_keys($want), ...array_keys($plan)]) as $id) {
+            $a = $plan[$id] ?? 0;
+            $b = $want[$id] ?? 0;
+            if ($a !== $b) {
+                return 'The day plan has '.$a.' night'.($a == 1 ? '' : 's').' in '.($places[$id] ?? 'a place').', but Nights per place says '.$b
+                    .'. Change the days so each night is in the right place.';
+            }
+        }
+        $last = end($days);
+        if ($stayOf[$last['code']] ?? null) {
+            return 'The last day should be the departure day (no overnight stay).';
+        }
+
+        return null;
     }
 
     public static function childAgesError(string $value, int $children): ?string

@@ -334,12 +334,57 @@ class ItineraryTest extends TestCase
         \App\Models\Sight::where('name', 'Jet Skiing')->update([
             'is_complimentary' => true, 'photo' => 'uploads/activities/jet.jpg', 'description' => '10-minute ride at Havelock',
         ]);
+        \App\Models\Sight::where('name', 'Sea Walk')->update(['is_complimentary' => true, 'photo' => 'uploads/activities/walk.jpg']);
         $this->get('/admin/complimentary-activities')->assertOk()->assertSee('Jet Skiing');
-        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+
+        // Marked in the library but not given on this itinerary: no page.
+        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()->assertSee('8 pages')->assertDontSee('Complimentary activities');
+
+        // Switching it on in the quote ticks all of them; staff keep only Jet Skiing.
+        $jet = (string) \App\Models\Sight::where('name', 'Jet Skiing')->value('id');
+        $lw = Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()])->set('data.complimentary', true);
+        $this->assertEqualsCanonicalizing([$jet, (string) \App\Models\Sight::where('name', 'Sea Walk')->value('id')], $lw->get('data.complimentary_ids'));
+        $lw->set('data.complimentary_ids', [])->call('save')->assertHasFormErrors(['complimentary_ids']);
+        $lw->set('data.complimentary_ids', [$jet])->call('save')->assertHasNoFormErrors();
+
+        $this->get(route('quotes.print', $q))->assertOk()
+            ->assertDontSee('Sea Walk')
             ->assertSee('9 pages')->assertSee('Complimentary activities')->assertSee('Jet Skiing')
             ->assertSee('10-minute ride at Havelock')->assertSee('uploads/activities/jet.jpg')
             ->assertSee('Quote '.$q->quote_no.' · 9 / 9', false)
             // Right after the day-by-day plan (pages 3-4), before hotels.
             ->assertSeeInOrder(['Day-by-day plan', 'Complimentary activities', 'Quote '.$q->quote_no.' · 5 / 9', 'Hotels & ferries'], false);
+    }
+
+    public function test_contact_is_always_the_maker_and_night_counts_match(): void
+    {
+        // A maker without a mobile: still their name, never another team member.
+        $u = User::factory()->create(['name' => 'Priya Sen', 'phone' => null]);
+        $q = $this->quoteFor($u);
+        $html = $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+            ->assertSee('Priya Sen')->assertDontSee('Ajay Kumar')->assertDontSee('Binoy')->getContent();
+
+        // Every count in the PDF agrees: 6 nights / 7 days, PB 3 + HL 2 + Neil 1.
+        $data = app(BookingData::class)->for($q->fresh());
+        $this->assertSame(6, $data['trip']['nights']);
+        $this->assertSame(7, $data['trip']['days']);
+        $this->assertSame(6, array_sum(array_column($data['trip']['route'], 'nights')));
+        $this->assertSame(6, array_sum(array_column($data['hotels'], 'count')));
+        $this->assertContains('AC rooms, 6 nights', array_column($data['badges'], 'label'));
+        $this->assertStringContainsString('6 Nights / 7 Days', $html);
+
+        // A day plan that does not match the nights cannot be saved.
+        $lw = Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()]);
+        $days = $lw->get('data.days');
+        array_pop($days);
+        $lw->set('data.days', $days)->call('save')->assertHasFormErrors(['days']);
+
+        $lw = Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()]);
+        $days = array_values($lw->get('data.days'));
+        $days[1]['code'] = 'hl_elephant';   // a Port Blair night moved to Havelock
+        $lw->set('data.days', $days)->call('save')->assertHasFormErrors(['days']);
+
+        // The untouched plan saves.
+        Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()])->call('save')->assertHasNoFormErrors();
     }
 }
