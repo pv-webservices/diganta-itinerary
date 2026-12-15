@@ -338,6 +338,8 @@ class ItineraryTest extends TestCase
         $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
             ->assertSee('9 pages')->assertSee('Complimentary activities')->assertSee('Jet Skiing')
             ->assertSee('10-minute ride at Havelock')->assertSee('uploads/activities/jet.jpg')
-            ->assertSee('Quote '.$q->quote_no.' · 9 / 9', false);
+            ->assertSee('Quote '.$q->quote_no.' · 9 / 9', false)
+            // Right after the day-by-day plan (pages 3-4), before hotels.
+            ->assertSeeInOrder(['Day-by-day plan', 'Complimentary activities', 'Quote '.$q->quote_no.' · 5 / 9', 'Hotels & ferries'], false);
     }
 }
