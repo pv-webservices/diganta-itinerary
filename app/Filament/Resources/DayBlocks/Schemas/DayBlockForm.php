@@ -30,7 +30,7 @@ class DayBlockForm
                 TextInput::make('short')->label('Short summary (for staff, not printed)'),
                 Select::make('sight_ids')->label('Main sights & activities selected automatically')->multiple()->searchable()
                     ->options(fn () => Sight::options())->columnSpanFull()
-                    ->helperText('Printed on this day in place of the Afternoon / Evening lines. Staff can remove them or add more for each itinerary. Manage the list under Content library → Sights & activities.'),
+                    ->helperText('Printed on this day in place of the Afternoon / Evening lines. Staff can remove them or add more for each itinerary. Manage the lists under Content library → Main sights and Activities.'),
                 Select::make('stay_place_id')->label('Overnight stay')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))
                     ->placeholder('No stay (departure day)'),
                 ImageSettings::upload('photo', 'days')->label('Day photo')->maxSize(1024)

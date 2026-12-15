@@ -95,7 +95,7 @@ class ItineraryTest extends TestCase
         $this->get('/admin/day-blocks/'.DayBlock::first()->id.'/edit')->assertOk();
         $this->get('/admin/sights/'.\App\Models\Sight::first()->id.'/edit')->assertOk()->assertSee('Select automatically');
         $this->get('/admin/users/'.$admin->id.'/edit')->assertOk();
-        foreach (['quotes', 'hotels', 'day-blocks', 'route-presets', 'content-items', 'places', 'users', 'sights'] as $r) {
+        foreach (['quotes', 'hotels', 'day-blocks', 'route-presets', 'content-items', 'places', 'users', 'sights', 'activities', 'complimentary-activities'] as $r) {
             $this->get("/admin/{$r}")->assertOk();
             $this->get("/admin/{$r}/create")->assertOk();
         }
@@ -318,13 +318,23 @@ class ItineraryTest extends TestCase
 
         // A complimentary activity needs a photo.
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        Livewire::test(\App\Filament\Resources\Sights\Pages\CreateSight::class)
-            ->set('data.name', 'Free kayak')->set('data.type', 'activity')->set('data.is_complimentary', true)
+        Livewire::test(\App\Filament\Resources\Activities\Pages\CreateActivity::class)
+            ->set('data.name', 'Free kayak')->set('data.is_complimentary', true)
             ->call('create')->assertHasFormErrors(['photo']);
+        Livewire::test(\App\Filament\Resources\ComplimentaryActivities\Pages\CreateComplimentaryActivity::class)
+            ->set('data.name', 'Free kayak')->call('create')->assertHasFormErrors(['photo']);
+
+        // Each section lists only its own kind.
+        Livewire::test(\App\Filament\Resources\Sights\Pages\ListSights::class)
+            ->assertCountTableRecords(\App\Models\Sight::where('type', 'sight')->count())
+            ->assertCanNotSeeTableRecords(\App\Models\Sight::where('type', 'activity')->get());
+        Livewire::test(\App\Filament\Resources\ComplimentaryActivities\Pages\ListComplimentaryActivities::class)
+            ->assertCountTableRecords(0);
 
         \App\Models\Sight::where('name', 'Jet Skiing')->update([
             'is_complimentary' => true, 'photo' => 'uploads/activities/jet.jpg', 'description' => '10-minute ride at Havelock',
         ]);
+        $this->get('/admin/complimentary-activities')->assertOk()->assertSee('Jet Skiing');
         $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
             ->assertSee('9 pages')->assertSee('Complimentary activities')->assertSee('Jet Skiing')
             ->assertSee('10-minute ride at Havelock')->assertSee('uploads/activities/jet.jpg')

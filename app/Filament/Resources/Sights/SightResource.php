@@ -13,34 +13,47 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
+/** Main sights (places to see). Activities have their own sections. */
 class SightResource extends Resource
 {
     protected static ?string $model = Sight::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSparkles;
+    /** The kind of rows this section lists: 'sight', 'activity' or 'complimentary'. */
+    public const KIND = 'sight';
+
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMapPin;
 
     protected static string|\UnitEnum|null $navigationGroup = 'Content library';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
-    protected static ?string $modelLabel = 'Sight or activity';
+    protected static ?string $modelLabel = 'Main sight';
 
-    protected static ?string $pluralModelLabel = 'Sights & activities';
+    protected static ?string $pluralModelLabel = 'Main sights';
 
     public static function canAccess(): bool
     {
         return (bool) auth()->user()?->is_admin;
     }
 
+    public static function getEloquentQuery(): Builder
+    {
+        return match (static::KIND) {
+            'complimentary' => parent::getEloquentQuery()->where('type', 'activity')->where('is_complimentary', true),
+            default => parent::getEloquentQuery()->where('type', static::KIND),
+        };
+    }
+
     public static function form(Schema $schema): Schema
     {
-        return SightForm::configure($schema);
+        return SightForm::configure($schema, static::KIND);
     }
 
     public static function table(Table $table): Table
     {
-        return SightsTable::configure($table);
+        return SightsTable::configure($table, static::KIND);
     }
 
     public static function getPages(): array

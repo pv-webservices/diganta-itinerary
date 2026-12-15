@@ -6,23 +6,41 @@ use App\Filament\Pages\ImageSettings;
 use App\Models\DayBlock;
 use App\Models\Place;
 use App\Models\Sight;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 class SightForm
 {
-    public static function configure(Schema $schema): Schema
+    /** Photo of a complimentary activity, printed on the Complimentary activities page. */
+    public static function photo(): FileUpload
     {
+        return ImageSettings::upload('photo', 'activities')->label('Photo')->imageEditor()
+            ->helperText('Landscape JPG, about 1200 × 900 px (4 : 3), under 300 KB. Cropped to fit, keep the subject in the centre. Use the pencil to crop, × to remove.');
+    }
+
+    public static function description(): TextInput
+    {
+        return TextInput::make('description')->label('Short line under the photo (optional)')->maxLength(160)
+            ->placeholder('e.g. 10-minute ride at Havelock, life jacket and guide included');
+    }
+
+    /** @param  string  $kind  'sight', 'activity' or 'complimentary' */
+    public static function configure(Schema $schema, string $kind = 'sight'): Schema
+    {
+        $isSight = $kind === 'sight';
+
         return $schema->columns(2)->components([
+            Hidden::make('type')->default($isSight ? 'sight' : 'activity'),
             TextInput::make('name')->required()->maxLength(120)->columnSpanFull(),
-            Select::make('type')->options(Sight::TYPES)->default('sight')->required()->live(),
             Select::make('place_id')->label('Place')->options(fn () => Place::orderBy('sort')->pluck('name', 'id'))
-                ->placeholder(fn (Get $get) => $get('type') === 'activity' ? 'Any island' : 'Choose a place')
-                ->required(fn (Get $get) => $get('type') === 'sight'),
+                ->placeholder($isSight ? 'Choose a place' : 'Any island')->required($isSight),
+            TextInput::make('sort')->numeric()->default(0)->helperText('Lower numbers come first.'),
             Select::make('auto_days')->label('Select automatically on these day plans')->multiple()->columnSpanFull()
                 ->options(fn () => DayBlock::where('is_active', true)->orderBy('sort')->pluck('name', 'code'))
                 ->helperText('New itineraries get it ticked on these days. Staff can still remove it or add it to any day.')
@@ -41,18 +59,25 @@ class SightForm
                         }
                     }
                 }),
-            Section::make('Complimentary activity')->columnSpanFull()->columns(2)
-                ->visible(fn (Get $get) => $get('type') === 'activity')
-                ->description('Complimentary activities are printed with their photo on the "Complimentary activities" page of every itinerary.')
-                ->schema([
-                    Toggle::make('is_complimentary')->label('Complimentary (free for the guest)')->live()->columnSpanFull(),
-                    ImageSettings::upload('photo', 'activities')->label('Photo')->maxSize(1024)
-                        ->required(fn (Get $get) => (bool) $get('is_complimentary'))
-                        ->helperText('Landscape JPG, about 1200 × 900 px (4 : 3), under 300 KB. Cropped to fit, keep the subject in the centre.'),
-                    TextInput::make('description')->label('Short line under the photo (optional)')->maxLength(160)
-                        ->placeholder('e.g. 10-minute ride at Havelock, life jacket and guide included'),
-                ]),
-            TextInput::make('sort')->numeric()->default(0),
+
+            // Activities: complimentary switch with photo. The Complimentary section always marks them.
+            ...($kind === 'complimentary'
+                ? [
+                    Hidden::make('is_complimentary')->default(true),
+                    Section::make('Shown on the Complimentary activities page')->columnSpanFull()->columns(2)->schema([
+                        static::photo()->required(), static::description(),
+                    ]),
+                ]
+                : ($kind === 'activity'
+                    ? [Section::make('Complimentary activity')->columnSpanFull()->columns(2)
+                        ->description('Complimentary activities are printed with their photo on the "Complimentary activities" page of every itinerary.')
+                        ->schema([
+                            Toggle::make('is_complimentary')->label('Complimentary (free for the guest)')->live()->columnSpanFull(),
+                            static::photo()->required(fn (Get $get) => (bool) $get('is_complimentary')),
+                            static::description(),
+                        ])]
+                    : [])),
+
             Toggle::make('is_active')->label('Active (shown in the list)')->default(true)->inline(false),
         ]);
     }
