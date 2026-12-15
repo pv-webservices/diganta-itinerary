@@ -28,6 +28,7 @@ class LibrarySeeder extends Seeder
         $this->content();
         $this->settings();
         $this->call(SightSeeder::class);
+        $this->call(ContentLinksSeeder::class);
     }
 
     private function hotels(int $pb, int $hl, int $neil): void

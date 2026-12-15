@@ -47,6 +47,7 @@ class BookingData
         $days = [];
         $ferries = [];
         $extraIncluded = [];
+        $pickedIds = [];
         foreach (array_values($q->days ?? []) as $row) {
             $b = $blocks[$row['code'] ?? ''] ?? null;
             if (! $b) {
@@ -59,6 +60,7 @@ class BookingData
                 default => Sight::split($b->sight_ids ?? []),
             };
             $names = fn (array $ids) => collect($ids)->map(fn ($id) => $sightNames[$id] ?? null)->filter()->values()->all();
+            array_push($pickedIds, ...array_map('intval', [...$picked['sights'], ...$picked['activities']]));
             $sights = $names($picked['sights']);
             $activities = $names($picked['activities']);
             $stay = $b->stay_place_id ? ($places[$b->stay_place_id] ?? '') : '';
@@ -147,25 +149,33 @@ class BookingData
         $total = $base + $gst;
         $first = (int) round($total * .25);
 
-        // Inclusions
-        $mealLine = $this->mealLine($counts);
-        $fixed = ContentItem::listFor('included', $plan);
-        $included = [];
-        foreach ($fixed->where('sort', '<', 100) as $i) {
-            if ($i->text === '{meals}' && $mealLine === null) {
-                continue;
+        // Inclusions, kept in step with this itinerary: a line tied to a sight or place prints only when the trip has it,
+        // and a line whose placeholder ({meals}, {ferries}, {complimentary}) is empty is left out.
+        $placeIds = collect($q->stays ?? [])->pluck('place_id')->filter()->map(fn ($id) => (int) $id)
+            ->merge($blocks->pluck('stay_place_id')->filter()->map(fn ($id) => (int) $id))->unique()->values()->all();
+        $fits = fn (ContentItem $i) => $i->fits(array_values(array_unique($pickedIds)), $placeIds);
+        $ferryRoute = $ferries ? implode(' – ', [$ferries[0]['from'], ...array_column($ferries, 'to')]) : '';
+        $complimentary = ($q->complimentary ? Sight::complimentary()->whereIn('id', array_map('intval', (array) $q->complimentary_ids)) : collect())->values();
+        $fill = [
+            '{meals}' => (string) $this->mealLine($counts),
+            '{ferries}' => $ferryRoute,
+            '{complimentary}' => $complimentary->pluck('name')->implode(', '),
+        ];
+        $line = function (ContentItem $i) use ($fill): ?string {
+            foreach ($fill as $key => $value) {
+                if (str_contains($i->text, $key) && $value === '') {
+                    return null;
+                }
             }
-            $included[] = str_replace('{meals}', (string) $mealLine, $i->text);
-        }
-        foreach (array_keys($extraIncluded) as $line) {
-            $included[] = $line;
-        }
-        foreach ($fixed->where('sort', '>=', 100) as $i) {
-            $included[] = $i->text;
-        }
-        if (! $ferries) {
-            $included = array_values(array_filter($included, fn ($l) => ! str_contains($l, 'ferries')));
-        }
+
+            return strtr($i->text, $fill);
+        };
+        $fixed = ContentItem::listFor('included', $plan)->filter($fits);
+        $included = [
+            ...$fixed->where('sort', '<', 100)->map($line)->filter()->values()->all(),
+            ...array_keys($extraIncluded),
+            ...$fixed->where('sort', '>=', 100)->map($line)->filter()->values()->all(),
+        ];
 
         $company = Setting::get('company', []);
         $brand = Setting::get('branding', []);
@@ -245,14 +255,15 @@ class BookingData
                 'basis_note' => $this->basisNote($q),
             ],
             'included' => $included,
-            'excluded' => ContentItem::listFor('excluded', $plan)
-                ->map(fn ($i) => $mixed && $i->condition !== 'always' ? $i->text.' (except those listed as included)' : $i->text)->all(),
-            'pay_locally' => ContentItem::listFor('pay_locally', $plan)
-                ->map(fn ($i) => ['item' => $mixed && $i->condition !== 'always' ? $i->text.' not included at your hotel' : $i->text, 'note' => $i->detail])->all(),
-            'faqs' => ContentItem::listFor('faq', $plan)->map(fn ($i) => $mixed && $i->condition !== 'always'
+            'excluded' => ContentItem::listFor('excluded', $plan)->filter($fits)
+                ->map(fn ($i) => $mixed && $i->condition !== 'always' ? $i->text.' (except those listed as included)' : $i->text)->values()->all(),
+            'pay_locally' => ContentItem::listFor('pay_locally', $plan)->filter($fits)
+                ->map(fn ($i) => ['item' => $mixed && $i->condition !== 'always' ? $i->text.' not included at your hotel' : $i->text, 'note' => $i->detail])->values()->all(),
+            'faqs' => ContentItem::listFor('faq', $plan)->filter($fits)->map(fn ($i) => $mixed && $i->condition !== 'always'
                 ? ['q' => 'Which meals are included?', 'a' => collect($planByPlace)->map(fn ($p, $place) => $place.': '.strtolower(self::MEAL_LABELS[$p] ?? $p))->implode('; ').'.']
-                : ['q' => $i->text, 'a' => $i->detail])->all(),
-            'complimentary' => ($q->complimentary ? Sight::complimentary()->whereIn('id', array_map('intval', (array) $q->complimentary_ids)) : collect())
+                : ['q' => $i->text, 'a' => $i->detail])->values()->all(),
+            'child_charges' => $q->children ? ContentItem::listFor('child', $plan)->filter($fits)->pluck('text')->values()->all() : [],
+            'complimentary' => $complimentary
                 ->map(fn (Sight $s) => ['name' => $s->name, 'photo' => $s->photo, 'text' => (string) $s->description])->values()->all(),
             'partners' => $brand['partners'] ?? [],
             'reviews' => $brand['reviews'] ?? [],

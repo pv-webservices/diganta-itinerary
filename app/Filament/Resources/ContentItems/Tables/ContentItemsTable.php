@@ -20,6 +20,8 @@ class ContentItemsTable
                 TextColumn::make('text')->wrap()->searchable(),
                 TextColumn::make('detail')->wrap()->color('gray'),
                 TextColumn::make('condition')->label('Show')->formatStateUsing(fn ($state) => ContentItem::CONDITIONS[$state] ?? $state),
+                TextColumn::make('needs')->label('Only when')->placeholder('Any itinerary')->wrap()
+                    ->state(fn (ContentItem $r) => collect([$r->requiresSight?->name, $r->requiresPlace?->name])->filter()->implode(' · ') ?: null),
                 TextColumn::make('sort'),
                 IconColumn::make('is_active')->boolean()->label('Active'),
             ])

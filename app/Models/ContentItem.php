@@ -11,6 +11,7 @@ class ContentItem extends Model
         'excluded' => 'Not included',
         'pay_locally' => 'Pay on the spot',
         'faq' => 'Quick answer (FAQ)',
+        'child' => 'Child charges (printed when the trip has children)',
     ];
 
     public const CONDITIONS = [
@@ -26,6 +27,23 @@ class ContentItem extends Model
     protected $guarded = [];
 
     protected $casts = ['is_active' => 'boolean'];
+
+    public function requiresSight(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Sight::class, 'requires_sight_id');
+    }
+
+    public function requiresPlace(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Place::class, 'requires_place_id');
+    }
+
+    /** Whether the line fits this itinerary: its sight is on a day, its place is on the route. */
+    public function fits(array $sightIds, array $placeIds): bool
+    {
+        return (! $this->requires_sight_id || in_array((int) $this->requires_sight_id, $sightIds, true))
+            && (! $this->requires_place_id || in_array((int) $this->requires_place_id, $placeIds, true));
+    }
 
     public static function listFor(string $type, string $mealPlan): \Illuminate\Support\Collection
     {

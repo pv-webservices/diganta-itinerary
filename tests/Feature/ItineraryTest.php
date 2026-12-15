@@ -387,4 +387,45 @@ class ItineraryTest extends TestCase
         // The untouched plan saves.
         Livewire::test(EditQuote::class, ['record' => $q->getRouteKey()])->call('save')->assertHasNoFormErrors();
     }
+
+    public function test_included_and_not_included_follow_the_itinerary(): void
+    {
+        $u = User::factory()->create(['name' => 'Yogesh Kumar', 'phone' => '9000011111']);
+        $q = $this->quoteFor($u);
+        $data = app(BookingData::class)->for($q);
+        $this->assertContains('Private ferries Port Blair – Havelock – Neil – Port Blair (Nautika / Green Ocean, subject to seats)', $data['included']);
+        $this->assertContains('Cellular Jail entry and Light & Sound Show tickets', $data['included']);
+        $this->assertSame([], $data['child_charges']);
+        $this->assertEmpty(array_filter($data['included'], fn ($l) => str_starts_with($l, 'Complimentary')));
+
+        // Port Blair + Havelock only: the ferry line names only that route.
+        $p = RoutePreset::where('name', 'like', '3N%')->firstOrFail();
+        $b = app(ItineraryBuilder::class);
+        $short = $this->quoteFor($u, ['stays' => array_values(array_filter($p->stays, fn ($s) => $s['nights'] > 0)), 'total_nights' => 3,
+            'days' => $b->days(array_values(array_filter($p->stays, fn ($s) => $s['nights'] > 0)), [])['days']]);
+        $ferryLines = array_values(array_filter(app(BookingData::class)->for($short)['included'], fn ($l) => str_contains($l, 'ferries')));
+        $this->assertSame(['Private ferries Port Blair – Havelock – Port Blair (Nautika / Green Ocean, subject to seats)'], $ferryLines);
+
+        // No Cellular Jail on any day: no Cellular Jail tickets.
+        $days = $q->days;
+        foreach ($days as &$d) {
+            $d['sights'] = array_values(array_diff($d['sights'], [(string) \App\Models\Sight::where('name', 'Cellular Jail')->value('id')]));
+        }
+        unset($d);
+        $q->update(['days' => $days]);
+        $this->assertNotContains('Cellular Jail entry and Light & Sound Show tickets', app(BookingData::class)->for($q->fresh())['included']);
+
+        // Complimentary activities given on the itinerary are listed as included.
+        \App\Models\Sight::whereIn('name', ['Jet Skiing', 'Sea Walk'])->update(['is_complimentary' => true, 'photo' => 'uploads/activities/x.jpg']);
+        $ids = \App\Models\Sight::whereIn('name', ['Jet Skiing', 'Sea Walk'])->orderBy('sort')->pluck('id')->map(fn ($i) => (string) $i)->all();
+        $q->update(['complimentary' => true, 'complimentary_ids' => $ids]);
+        $this->assertContains('Complimentary: Jet Skiing, Sea Walk', app(BookingData::class)->for($q->fresh())['included']);
+
+        // Children: the child charges print.
+        $q->update(['children' => 2, 'children_ages' => '8, 4']);
+        $this->assertCount(3, app(BookingData::class)->for($q->fresh())['child_charges']);
+        $this->actingAs($u)->get(route('quotes.print', $q))->assertOk()
+            ->assertSee('Child charges')->assertSee('Below 2 years: no charges for ferry, hotel or car.')
+            ->assertSee('2 to 5 years: ferry tickets are charged. No hotel or car charges.')->assertSee('Above 5 years: all charges apply.');
+    }
 }

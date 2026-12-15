@@ -266,6 +266,10 @@
       <div class="col yes"><h4>{!! $icon('check') !!} Included</h4><ul>@foreach ($b['included'] as $i)<li>{!! $icon('check') !!}<span>{{ $i }}</span></li>@endforeach</ul></div>
       <div class="col no"><h4>{!! $icon('x') !!} Not included</h4><ul>@foreach ($b['excluded'] as $i)<li>{!! $icon('x') !!}<span>{{ $i }}</span></li>@endforeach</ul></div>
     </div>
+    @if ($b['child_charges'])
+    <div class="note" style="margin-top:3mm"><b class="h">{!! $icon('baby') !!} Child charges @if ($guest['children_ages'])<span style="font-weight:400"> · ages {{ $guest['children_ages'] }}</span>@endif</b>
+      @foreach ($b['child_charges'] as $c)<div>· {{ $c }}</div>@endforeach</div>
+    @endif
 
     <div class="sec" style="margin-top:6mm">{!! $icon('banknote') !!} Costs you pay on the spot</div>
     <table class="t">
